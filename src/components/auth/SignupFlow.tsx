@@ -25,6 +25,7 @@ import { useSearchParams } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import { FieldError, FormAlert } from "./FormAlert";
 import { OtpChallengePanel, messageOf } from "./OtpChallengePanel";
+import { OtpChannelPicker, useOtpChannel } from "./OtpChannelPicker";
 import { safeNext } from "./safeNext";
 
 const STEPS = ["Basic Details", "Verify OTP", "Set Password", "Done"] as const;
@@ -94,6 +95,12 @@ export function SignupFlow() {
   const [profileStatus, setProfileStatus] = useState<ProfileStatus>("idle");
   const [profileError, setProfileError] = useState<string | null>(null);
 
+  // WhatsApp codes go to Indian (+91) numbers only; other numbers get the code by e-mail.
+  const otpChannel = useOtpChannel();
+  const indian = d.countryCode === "+91";
+  const pickable = indian ? otpChannel.channels : otpChannel.channels.filter((c) => c === "EMAIL");
+  const chosenChannel = !indian && otpChannel.channel === "WHATSAPP" ? (pickable[0] ?? undefined) : otpChannel.channel;
+
   const ref = useReference({});
   const communityRef = useReference({ religionId: d.religionId || undefined });
   const communityGroups = useMemo(
@@ -122,7 +129,7 @@ export function SignupFlow() {
     setErrors(errs);
     if (Object.keys(errs).length) return;
 
-    const key = JSON.stringify([name, email, mobile, d.countryCode]);
+    const key = JSON.stringify([name, email, mobile, d.countryCode, chosenChannel ?? ""]);
     if (challenge && key === registeredKey) {
       // Same details as the code that was already sent — don't burn another OTP.
       setStep(ticket ? 2 : 1);
@@ -136,6 +143,7 @@ export function SignupFlow() {
         email,
         mobileNumber: mobile,
         countryCode: d.countryCode,
+        channel: chosenChannel,
       });
       setChallenge({ identifier: c.identifier, channel: c.channel === "NONE" ? "EMAIL" : c.channel, expiresInSeconds: c.expiresInSeconds, resendAvailableAt: c.resendAvailableAt });
       setRegisteredKey(key);
@@ -387,6 +395,13 @@ export function SignupFlow() {
                 </div>
               )}
             </div>
+            <OtpChannelPicker
+              channels={pickable}
+              value={chosenChannel}
+              onChange={otpChannel.setChannel}
+              whatsappHint={d.mobileNumber.trim() ? `${d.countryCode} ${d.mobileNumber.trim()}` : "Your mobile number"}
+              emailHint={d.email.trim() || "Your email address"}
+            />
             {formError && <FormAlert tone="error">{formError}</FormAlert>}
             <Button type="submit" fullWidth size="lg" disabled={pending}>
               {pending ? "Sending code…" : "Continue"}
@@ -410,22 +425,26 @@ export function SignupFlow() {
 
         {step === 1 && challenge && (
           <div className="space-y-5">
-            <h2 className="font-serif text-xl font-semibold text-rz-navy">Verify your {challenge.channel === "EMAIL" ? "email" : "mobile number"}</h2>
+            <h2 className="font-serif text-xl font-semibold text-rz-navy">Verify your {challenge.channel === "EMAIL" ? "email" : challenge.channel === "WHATSAPP" ? "WhatsApp number" : "mobile number"}</h2>
             {formError && <FormAlert tone="error">{formError}</FormAlert>}
             <OtpChallengePanel
               idPrefix="su-otp"
               challenge={challenge}
               destination={challenge.channel === "EMAIL" ? d.email : `${d.countryCode} ${d.mobileNumber}`}
+              destinationFor={(c) => (c === "EMAIL" ? d.email : `${d.countryCode} ${d.mobileNumber}`)}
               purpose="SIGNUP"
               devIdentifier={challenge.identifier}
               submitLabel="Verify & Continue"
               onSubmit={verifyCode}
-              onResend={() =>
-                api.post<Omit<OtpChallenge, "identifier">>("/auth/resend-otp", {
+              onResend={async (channel) => {
+                const c = await api.post<Omit<OtpChallenge, "identifier">>("/auth/resend-otp", {
                   identifier: challenge.identifier,
                   purpose: "SIGNUP",
-                })
-              }
+                  channel: channel === "WHATSAPP" && !indian ? "EMAIL" : channel,
+                });
+                setChallenge((prev) => (prev ? { ...prev, channel: c.channel } : prev));
+                return c;
+              }}
               onBack={() => {
                 setFormError(null);
                 setStep(0);

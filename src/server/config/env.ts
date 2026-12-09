@@ -125,6 +125,13 @@ const envSchema = z.object({
   WHATSAPP_TEMPLATE_NAME: z.string().optional(),
   WHATSAPP_OTP_TEMPLATE_NAME: z.string().optional(), // approved Meta AUTHENTICATION template (copy-code)
   WHATSAPP_OTP_TEMPLATE_LANG: z.string().optional(), // default "en"
+  // WhatsApp OTP vendor: "bhashsms" (BhashSMS / BUZWAP) or unset = Meta Cloud API.
+  WHATSAPP_OTP_VENDOR: z.string().optional(),
+  BHASHSMS_USER: z.string().optional(),
+  BHASHSMS_PASS: z.string().optional(),
+  BHASHSMS_SENDER: z.string().optional(),
+  BHASHSMS_OTP_TEMPLATE: z.string().optional(), // approved WhatsApp auth template name, e.g. otp_service
+  BHASHSMS_API_BASE: z.string().optional(), // ignored in production
   WHATSAPP_API_VERSION: z.string().optional(),
   WHATSAPP_API_BASE: z.string().optional(), // ignored in production
   FCM_PROJECT_ID: z.string().optional(),

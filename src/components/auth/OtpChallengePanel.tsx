@@ -11,7 +11,8 @@
 import { Button } from "@/components/ui/Button";
 import { FieldLabel, Input } from "@/components/ui/Input";
 import { isApiError } from "@/lib/api/errors";
-import type { OtpChallenge, OtpPurpose } from "@/lib/api/types";
+import type { MemberOtpChannel, OtpChallenge, OtpPurpose } from "@/lib/api/types";
+import { CHANNEL_LABEL, useOtpChannel } from "./OtpChannelPicker";
 import { DevOtpHelper } from "./DevOtpHelper";
 import { FormAlert } from "./FormAlert";
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -42,7 +43,7 @@ export function channelPhrase(channel: OtpChallenge["channel"] | string): string
     case "SMS":
       return "mobile number by SMS";
     case "WHATSAPP":
-      return "WhatsApp number (or e-mail, if WhatsApp could not deliver it)";
+      return "WhatsApp number";
     default:
       return "registered contact";
   }
@@ -76,7 +77,8 @@ export function messageOf(e: unknown): string {
 
 export function OtpChallengePanel({
   challenge,
-  destination,
+  destination: destinationProp,
+  destinationFor,
   purpose,
   devIdentifier,
   submitLabel,
@@ -91,6 +93,8 @@ export function OtpChallengePanel({
   challenge: Pick<OtpChallenge, "channel" | "expiresInSeconds" | "resendAvailableAt">;
   /** Where the code went, e.g. the email or phone the person typed. */
   destination: string;
+  /** When the member can switch channel: where the code goes for each channel (overrides `destination`). */
+  destinationFor?: (channel: OtpChallenge["channel"]) => string;
   purpose: OtpPurpose;
   /** Identifier the backend keyed the OTP on (for the dev-only helper). */
   devIdentifier: string;
@@ -100,8 +104,8 @@ export function OtpChallengePanel({
   /** True where the backend sends a code only when an account exists for `destination` (OTP login, password
    * reset) and deliberately answers the same either way, so the wording must not promise a code was sent. */
   onlyIfAccountExists?: boolean;
-  /** Request a fresh code; resolves with the new challenge. */
-  onResend: () => Promise<Pick<OtpChallenge, "channel" | "expiresInSeconds" | "resendAvailableAt">>;
+  /** Request a fresh code — on `channel` when the member picked another one; resolves with the new challenge. */
+  onResend: (channel?: MemberOtpChannel) => Promise<Pick<OtpChallenge, "channel" | "expiresInSeconds" | "resendAvailableAt">>;
   onBack?: () => void;
   backLabel?: string;
   /** Extra fields rendered between the code and the submit button. */
@@ -116,6 +120,9 @@ export function OtpChallengePanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { channels } = useOtpChannel();
+  const otherChannels = channels.filter((c) => c !== channel);
+  const destination = destinationFor ? destinationFor(channel) : destinationProp;
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -146,17 +153,18 @@ export function OtpChallengePanel({
     }
   }
 
-  async function resend() {
+  async function resend(via?: MemberOtpChannel) {
     if (resending || resendIn > 0) return;
     setError(null);
     setNotice(null);
     setResending(true);
     try {
-      const next = await onResend();
+      const next = await onResend(via ?? (channel === "EMAIL" || channel === "WHATSAPP" ? channel : undefined));
       setChannel(next.channel);
       setTimes(timesFor(next));
       setCode("");
-      setNotice(onlyIfAccountExists ? "If an account exists for this email, a new code has been sent." : "A new code has been sent.");
+      const where = next.channel === "WHATSAPP" ? " on WhatsApp" : next.channel === "EMAIL" ? " by e-mail" : "";
+      setNotice(onlyIfAccountExists ? `If an account exists for this email, a new code has been sent${where}.` : `A new code has been sent${where}.`);
       inputRef.current?.focus();
     } catch (err) {
       setError(messageOf(err));
@@ -171,11 +179,11 @@ export function OtpChallengePanel({
         <div className="space-y-1.5 text-sm text-rz-muted">
           <p>
             If an account exists for{" "}
-            {destination ? <span className="break-all font-semibold text-rz-navy">{destination}</span> : `this ${channelPhrase(channel)}`}, we have
-            sent a verification code to it. Enter it below.
+            {destination ? <span className="break-all font-semibold text-rz-navy">{destination}</span> : "this email"}, we have sent a
+            verification code to its registered {channelPhrase(channel)}. Enter it below.
           </p>
           <p className="text-xs">
-            No code after a few minutes? Check your Spam folder. New to RishteyZindagi?{" "}
+            No code after a few minutes? {channel === "EMAIL" ? "Check your Spam folder. " : ""}New to RishteyZindagi?{" "}
             <a href="/signup" className="rz-focus font-semibold text-rz-maroon hover:underline">
               Create your profile
             </a>{" "}
@@ -226,12 +234,23 @@ export function OtpChallengePanel({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <button
           type="button"
-          onClick={resend}
+          onClick={() => resend()}
           disabled={resending || resendIn > 0}
           className="rz-focus font-semibold text-rz-maroon disabled:cursor-not-allowed disabled:text-rz-muted"
         >
           {resending ? "Sending…" : resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
         </button>
+        {otherChannels.map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => resend(c)}
+            disabled={resending || resendIn > 0}
+            className="rz-focus font-semibold text-rz-navy underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:text-rz-muted disabled:no-underline"
+          >
+            Get code on {CHANNEL_LABEL[c]} instead
+          </button>
+        ))}
         {onBack && (
           <button type="button" onClick={onBack} className="rz-focus font-semibold text-rz-muted hover:text-rz-maroon">
             {backLabel ?? "Back"}

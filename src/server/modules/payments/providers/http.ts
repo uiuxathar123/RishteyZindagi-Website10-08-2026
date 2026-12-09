@@ -16,6 +16,8 @@ export interface HttpResult {
   status: number;
   /** Parsed JSON body, or null when the body was empty / not JSON. */
   json: unknown;
+  /** Raw response body (for plain-text gateways). Never log it. */
+  text: string;
 }
 
 export function resolveBase(override: string | undefined, defaultBase: string): string {
@@ -48,7 +50,7 @@ export async function httpRequest(
         json = null;
       }
     }
-    return { status: res.status, json };
+    return { status: res.status, json, text };
   } catch (err) {
     const aborted = err instanceof Error && err.name === "AbortError";
     throw new ServiceUnavailableError(aborted ? `${label} did not respond in time.` : `${label} could not be reached.`);

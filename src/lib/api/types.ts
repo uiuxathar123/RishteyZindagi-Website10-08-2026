@@ -53,6 +53,13 @@ export interface OtpChallenge {
   resendAvailableAt: string;
 }
 
+/** GET /auth/otp-channels — where a member may choose to receive a code. */
+export type MemberOtpChannel = "EMAIL" | "WHATSAPP";
+export interface OtpChannelsResponse {
+  channels: MemberOtpChannel[];
+  defaultChannel: MemberOtpChannel | null;
+}
+
 /** B18: POST /auth/register. `otpRequired === false` means the platform skips the contact check: no code was sent and `ticket` can go straight to set-password. */
 export type RegisterResponse = Omit<OtpChallenge, "channel"> & {
   channel: OtpChallenge["channel"] | "NONE";

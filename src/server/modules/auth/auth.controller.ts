@@ -33,6 +33,9 @@ function ipKey(meta: RequestMeta) {
 // Signup: register -> verify-signup-otp -> set-password
 // ---------------------------------------------------------------------------
 
+/** Member's choice of where a code is delivered. Unknown / unavailable values fall back to the platform default. */
+const otpChannelSchema = z.enum(["EMAIL", "WHATSAPP"]).optional();
+
 const registerSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   email: z.string().trim().toLowerCase().email("A valid email is required"),
@@ -45,6 +48,7 @@ const registerSchema = z.object({
     .trim()
     .regex(/^\+[0-9]{1,4}$/, "Country code must look like +91")
     .optional(),
+  channel: otpChannelSchema,
 });
 
 export async function registerHandler(req: NextRequest) {
@@ -89,13 +93,14 @@ export async function setPasswordHandler(req: NextRequest) {
 const resendOtpSchema = z.object({
   identifier: z.string().trim().min(1),
   purpose: z.enum(["SIGNUP", "LOGIN", "FORGOT_PASSWORD", "NEW_DEVICE"]),
+  channel: otpChannelSchema,
 });
 
 export async function resendOtpHandler(req: NextRequest) {
   const meta = requestMeta(req);
   checkRateLimit(`resend-otp:${ipKey(meta)}`, 10, 60_000);
   const body = await parseJsonBody(req, resendOtpSchema);
-  const result = await otpService.resendOtp(body.identifier, body.purpose, meta);
+  const result = await otpService.resendOtp(body.identifier, body.purpose, meta, body.channel);
   await record({
     actorType: "SYSTEM",
     action: "otp.resend_requested",
@@ -142,13 +147,14 @@ export async function verifyDeviceHandler(req: NextRequest) {
 
 const requestLoginOtpSchema = z.object({
   email: z.string().trim().toLowerCase().email("A valid email is required"),
+  channel: otpChannelSchema,
 });
 
 export async function requestLoginOtpHandler(req: NextRequest) {
   const meta = requestMeta(req);
   checkRateLimit(`request-login-otp:${ipKey(meta)}`, 10, 60_000);
   const body = await parseJsonBody(req, requestLoginOtpSchema);
-  const result = await authService.requestLoginOtp(body.email, meta);
+  const result = await authService.requestLoginOtp(body.email, meta, body.channel);
   return ok(result, "If that account exists, a verification code has been sent.");
 }
 
@@ -171,13 +177,14 @@ export async function verifyLoginOtpHandler(req: NextRequest) {
 
 const forgotPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email("A valid email is required"),
+  channel: otpChannelSchema,
 });
 
 export async function forgotPasswordHandler(req: NextRequest) {
   const meta = requestMeta(req);
   checkRateLimit(`forgot-password:${ipKey(meta)}`, 10, 60_000);
   const body = await parseJsonBody(req, forgotPasswordSchema);
-  const result = await authService.forgotPassword(body.email, meta);
+  const result = await authService.forgotPassword(body.email, meta, body.channel);
   return ok(result, "If that account exists, a verification code has been sent.");
 }
 
@@ -209,4 +216,14 @@ export async function logoutAllHandler(req: NextRequest) {
   const ctx = await authenticate(req);
   const sessionsRevoked = await authService.logoutAll(ctx.subject);
   return ok({ sessionsRevoked }, "Logged out of all devices.");
+}
+
+// ---------------------------------------------------------------------------
+// Public: which OTP channels a member can choose between (non-secret)
+// ---------------------------------------------------------------------------
+
+export async function otpChannelsHandler(req: NextRequest) {
+  const meta = requestMeta(req);
+  checkRateLimit(`otp-channels:${ipKey(meta)}`, 60, 60_000);
+  return ok(await otpService.getMemberOtpChannels(), "OK");
 }

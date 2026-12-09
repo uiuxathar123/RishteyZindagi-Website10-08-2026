@@ -177,6 +177,33 @@ export interface PublicOtpDefaults {
  * OTP is actually being sent — used by enumeration-sensitive callers
  * (requestLoginOtp, forgotPassword, resendOtp) so the response shape and
  * timing for "account exists" and "account doesn't exist" are identical. */
+/** Channels a member may pick on the website for their own code. */
+export type MemberOtpChannel = "EMAIL" | "WHATSAPP";
+const MEMBER_CHANNELS: readonly MemberOtpChannel[] = ["EMAIL", "WHATSAPP"];
+
+export interface MemberOtpChannels {
+  /** Channels that can deliver a code right now (configured, or the non-production dev provider). */
+  channels: MemberOtpChannel[];
+  /** Pre-selected choice: the channel the Super Admin marked active, when it is available. */
+  defaultChannel: MemberOtpChannel | null;
+}
+
+/** Public, non-secret: which delivery channels a member can choose between. */
+export async function getMemberOtpChannels(): Promise<MemberOtpChannels> {
+  const config = await otpConfigRepo.get();
+  if (!config.enabled) return { channels: [], defaultChannel: null };
+  const channels = MEMBER_CHANNELS.filter((m) => getOtpProvider(m, config.devMode).isConfigured());
+  const active = channels.find((c) => c === config.activeMethod);
+  return { channels, defaultChannel: active ?? channels[0] ?? null };
+}
+
+/** The member's requested channel when it is available; otherwise undefined (= the platform default). */
+export async function resolveMemberChannel(requested: MemberOtpChannel | undefined | null): Promise<OtpMethod | undefined> {
+  if (!requested) return undefined;
+  const { channels } = await getMemberOtpChannels();
+  return channels.includes(requested) ? requested : undefined;
+}
+
 export async function getPublicOtpDefaults(): Promise<PublicOtpDefaults> {
   const config = await otpConfigRepo.get();
   return {
@@ -202,13 +229,16 @@ export async function getPublicOtpDefaults(): Promise<PublicOtpDefaults> {
 export async function resendOtp(
   identifier: string,
   purpose: OtpPurpose,
-  meta: { ipAddress?: string | null; userAgent?: string | null }
+  meta: { ipAddress?: string | null; userAgent?: string | null },
+  /** Member's choice for the new code (e.g. "send it on WhatsApp instead"). Absent = the platform default. */
+  requestedChannel?: MemberOtpChannel
 ): Promise<RequestOtpResult> {
+  const channel = await resolveMemberChannel(requestedChannel);
   const [latest] = await otpRepo.findRecentForResendCheck(identifier, purpose, new Date(0));
   if (!latest) {
     const defaults = await getPublicOtpDefaults();
     return {
-      channel: defaults.channel,
+      channel: channel ?? defaults.channel,
       expiresInSeconds: defaults.expiresInSeconds,
       resendAvailableAt: new Date(Date.now() + defaults.resendCooldownSeconds * 1000).toISOString(),
     };
@@ -219,6 +249,7 @@ export async function resendOtp(
     userId: latest.userId ?? undefined,
     metadata: (latest.metadata as Record<string, unknown> | null) ?? undefined,
     meta,
+    channel,
   });
 }
 

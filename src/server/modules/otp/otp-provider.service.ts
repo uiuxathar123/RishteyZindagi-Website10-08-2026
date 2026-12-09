@@ -37,7 +37,7 @@ export type OtpProviderKey = "EMAIL" | "FAST2SMS_SMS" | "META_WHATSAPP";
 export const OTP_PROVIDER_KEYS: readonly OtpProviderKey[] = ["EMAIL", "META_WHATSAPP"];
 
 const METHOD_BY_KEY: Record<OtpProviderKey, OtpMethod> = { EMAIL: "EMAIL", FAST2SMS_SMS: "SMS", META_WHATSAPP: "WHATSAPP" };
-const LABEL: Record<OtpProviderKey, string> = { EMAIL: "E-mail (SMTP)", FAST2SMS_SMS: "SMS (Fast2SMS)", META_WHATSAPP: "WhatsApp (Meta Cloud API)" };
+const LABEL: Record<OtpProviderKey, string> = { EMAIL: "E-mail (SMTP)", FAST2SMS_SMS: "SMS (Fast2SMS)", META_WHATSAPP: "WhatsApp" };
 
 export interface OtpProviderStatus {
   key: OtpProviderKey;

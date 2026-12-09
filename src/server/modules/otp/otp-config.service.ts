@@ -84,7 +84,7 @@ export async function updateConfig(
     throw new ValidationError("Dev OTP mode cannot be enabled in production.");
   }
   if (input.activeMethod === "WHATSAPP" && getEnv().NODE_ENV === "production" && !new WhatsAppOtpProvider().isConfigured()) {
-    throw new ValidationError("WhatsApp OTP delivery is not configured. Set WHATSAPP_API_KEY, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_OTP_TEMPLATE_NAME.");
+    throw new ValidationError(`WhatsApp OTP delivery is not configured. Set ${new WhatsAppOtpProvider().missingSettings().join(", ")}.`);
   }
 
   const before = await otpConfigRepo.get();

@@ -11,6 +11,7 @@ import { useSearchParams } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { FieldError, FormAlert } from "./FormAlert";
 import { OtpChallengePanel, messageOf } from "./OtpChallengePanel";
+import { OtpChannelPicker, useOtpChannel } from "./OtpChannelPicker";
 import { safeNext } from "./safeNext";
 
 type Mode = "password" | "otp";
@@ -40,6 +41,7 @@ export function LoginForm() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const otpChannel = useOtpChannel();
 
   function enter() {
     // Hard navigation: the session cookie was just set, so every server
@@ -75,7 +77,7 @@ export function LoginForm() {
           return;
         }
       } else {
-        const c = await api.post<Omit<OtpChallenge, "identifier">>("/auth/request-login-otp", { email: value });
+        const c = await api.post<Omit<OtpChallenge, "identifier">>("/auth/request-login-otp", { email: value, channel: otpChannel.channel });
         setVerify({ kind: "login", challenge: { ...c, identifier: value } });
       }
       setEmail(value);
@@ -128,10 +130,11 @@ export function LoginForm() {
             // keep the button disabled while the browser navigates
             await new Promise(() => undefined);
           }}
-          onResend={() =>
+          onResend={(channel) =>
             api.post<Omit<OtpChallenge, "identifier">>("/auth/resend-otp", {
               identifier: verify.challenge.identifier,
               purpose: device ? "NEW_DEVICE" : "LOGIN",
+              channel,
             })
           }
           onBack={() => {
@@ -209,9 +212,20 @@ export function LoginForm() {
             <FieldError id="login-password-error">{fieldErrors.password}</FieldError>
           </div>
         ) : (
-          <p className="rounded-md bg-rz-peach/50 px-4 py-3 text-xs leading-relaxed text-rz-text">
-            We&apos;ll send a one-time verification code to your registered contact to log you in — no password needed.
-          </p>
+          <div className="space-y-3">
+            <OtpChannelPicker
+              channels={otpChannel.channels}
+              value={otpChannel.channel}
+              onChange={otpChannel.setChannel}
+              whatsappHint="Your registered mobile"
+              emailHint="Your registered email"
+            />
+            <p className="rounded-md bg-rz-peach/50 px-4 py-3 text-xs leading-relaxed text-rz-text">
+              We&apos;ll send a one-time verification code
+              {otpChannel.channel === "WHATSAPP" ? " on WhatsApp to your registered mobile number" : otpChannel.channel === "EMAIL" ? " to your registered email" : " to your registered contact"} to
+              log you in — no password needed.
+            </p>
+          </div>
         )}
 
         {error && <FormAlert tone="error">{error}</FormAlert>}

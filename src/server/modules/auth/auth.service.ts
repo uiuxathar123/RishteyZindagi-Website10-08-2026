@@ -79,6 +79,8 @@ export interface RegisterInput {
   email: string;
   mobileNumber: string;
   countryCode?: string;
+  /** Member's choice of where the code goes. Absent / unavailable = the platform default. */
+  channel?: otpService.MemberOtpChannel;
 }
 
 export interface RegisterResult {
@@ -131,7 +133,8 @@ export async function register(input: RegisterInput, meta: RequestMeta): Promise
     return { identifier, channel: "NONE", expiresInSeconds: 0, resendAvailableAt: new Date().toISOString(), otpRequired: false, ticket, ticketExpiresAt };
   }
 
-  const channel = await otpService.getActiveChannel();
+  const chosen = await otpService.resolveMemberChannel(input.channel);
+  const channel = chosen ?? (await otpService.getActiveChannel());
   const identifier = buildSignupIdentifier(channel, input.email, input.mobileNumber, countryCode);
 
   const result = await otpService.requestOtp({
@@ -139,6 +142,7 @@ export async function register(input: RegisterInput, meta: RequestMeta): Promise
     purpose: "SIGNUP",
     metadata: { name: input.name, email: input.email, mobileNumber: input.mobileNumber, countryCode },
     meta,
+    channel: chosen,
   });
 
   await record({
@@ -457,16 +461,17 @@ export async function verifyDevice(input: VerifyDeviceInput, meta: RequestMeta):
 /** Always responds with the same shape regardless of whether `email`
  * belongs to an account — see otp.service.ts's requestOtp/resendOtp
  * non-enumeration comment for the general pattern. */
-export async function requestLoginOtp(email: string, meta: RequestMeta): Promise<otpService.RequestOtpResult> {
+export async function requestLoginOtp(email: string, meta: RequestMeta, requestedChannel?: otpService.MemberOtpChannel): Promise<otpService.RequestOtpResult> {
   const defaults = await otpService.getPublicOtpDefaults();
+  const channel = await otpService.resolveMemberChannel(requestedChannel);
   const user = await usersRepo.findByEmail(email);
 
   if (user && user.status === "ACTIVE") {
-    return otpService.requestOtp({ identifier: email, purpose: "LOGIN", userId: user.id, meta });
+    return otpService.requestOtp({ identifier: email, purpose: "LOGIN", userId: user.id, meta, channel });
   }
 
   return {
-    channel: defaults.channel,
+    channel: channel ?? defaults.channel,
     expiresInSeconds: defaults.expiresInSeconds,
     resendAvailableAt: new Date(Date.now() + defaults.resendCooldownSeconds * 1000).toISOString(),
   };
@@ -516,12 +521,13 @@ export async function verifyLoginOtp(input: VerifyLoginOtpInput, meta: RequestMe
 // ---------------------------------------------------------------------------
 
 /** Same non-enumeration shape as requestLoginOtp. */
-export async function forgotPassword(email: string, meta: RequestMeta): Promise<otpService.RequestOtpResult> {
+export async function forgotPassword(email: string, meta: RequestMeta, requestedChannel?: otpService.MemberOtpChannel): Promise<otpService.RequestOtpResult> {
   const defaults = await otpService.getPublicOtpDefaults();
+  const channel = await otpService.resolveMemberChannel(requestedChannel);
   const user = await usersRepo.findByEmail(email);
 
   if (user && user.status === "ACTIVE") {
-    const result = await otpService.requestOtp({ identifier: email, purpose: "FORGOT_PASSWORD", userId: user.id, meta });
+    const result = await otpService.requestOtp({ identifier: email, purpose: "FORGOT_PASSWORD", userId: user.id, meta, channel });
     await record({
       actorType: "USER",
       actorId: user.id,
@@ -535,7 +541,7 @@ export async function forgotPassword(email: string, meta: RequestMeta): Promise<
   }
 
   return {
-    channel: defaults.channel,
+    channel: channel ?? defaults.channel,
     expiresInSeconds: defaults.expiresInSeconds,
     resendAvailableAt: new Date(Date.now() + defaults.resendCooldownSeconds * 1000).toISOString(),
   };

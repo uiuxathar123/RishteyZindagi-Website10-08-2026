@@ -15,6 +15,7 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { FieldError, FormAlert } from "./FormAlert";
 import { OtpChallengePanel, messageOf } from "./OtpChallengePanel";
+import { OtpChannelPicker, useOtpChannel } from "./OtpChannelPicker";
 
 type Step = "email" | "reset" | "done";
 
@@ -39,6 +40,7 @@ export function ResetPasswordFlow({
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [pwError, setPwError] = useState<string | null>(null);
+  const otpChannel = useOtpChannel();
 
   async function requestCode(e: FormEvent) {
     e.preventDefault();
@@ -52,7 +54,7 @@ export function ResetPasswordFlow({
     }
     setPending(true);
     try {
-      const c = await api.post<Omit<OtpChallenge, "identifier">>("/auth/forgot-password", { email: value });
+      const c = await api.post<Omit<OtpChallenge, "identifier">>("/auth/forgot-password", { email: value, channel: otpChannel.channel });
       setChallenge({ ...c, identifier: value });
       setEmail(value);
       setStep("reset");
@@ -114,10 +116,11 @@ export function ResetPasswordFlow({
         devIdentifier={email}
         submitLabel="Reset password"
         onSubmit={reset}
-        onResend={async () => {
+        onResend={async (channel) => {
           const c = await api.post<Omit<OtpChallenge, "identifier">>("/auth/resend-otp", {
             identifier: email,
             purpose: "FORGOT_PASSWORD",
+            channel,
           });
           return c;
         }}
@@ -125,7 +128,7 @@ export function ResetPasswordFlow({
         backLabel={lockEmail ? "Cancel" : "Use a different email"}
       >
         <p className="text-xs text-rz-muted">
-          If an account exists for this email, a code was sent. Codes are only valid for a short time.
+          Codes are only valid for a short time.
         </p>
         <div>
           <FieldLabel htmlFor="reset-new-password">New password</FieldLabel>
@@ -173,6 +176,13 @@ export function ResetPasswordFlow({
         />
         <FieldError id="forgot-email-error">{emailError}</FieldError>
       </div>
+      <OtpChannelPicker
+        channels={otpChannel.channels}
+        value={otpChannel.channel}
+        onChange={otpChannel.setChannel}
+        whatsappHint="Your registered mobile"
+        emailHint="Your registered email"
+      />
       {error && <FormAlert tone="error">{error}</FormAlert>}
       <Button type="submit" fullWidth size="lg" disabled={pending}>
         {pending ? "Sending…" : "Send verification code"}

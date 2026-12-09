@@ -19,7 +19,7 @@ import { ActionError, Card, SuccessNote } from "./AdminUi";
 const ICON: Record<OtpProviderKey, typeof Mail> = { EMAIL: Mail, FAST2SMS_SMS: MessageSquareText, META_WHATSAPP: MessageSquareText };
 const BLURB: Record<OtpProviderKey, string> = {
   EMAIL: "Sends the code to the member's email address through the server's SMTP relay.",
-  META_WHATSAPP: "Sends the code on WhatsApp to the member's Indian mobile number (Meta Cloud API, copy-code template). If WhatsApp cannot deliver, the same code is e-mailed instead.",
+  META_WHATSAPP: "Default choice is WhatsApp: the code goes to the member's Indian mobile number on WhatsApp (BhashSMS / BUZWAP). Members can still pick E-mail on the code screen.",
   FAST2SMS_SMS: "Sends the code as an SMS to the member's Indian mobile number through Fast2SMS. Codes are generated and checked by this platform.",
 };
 
@@ -64,7 +64,7 @@ function ProviderBody({ view, onChanged }: { view: OtpProviderView; onChanged: (
           Development mode is on: codes are not delivered externally. It can only exist outside production.
         </p>
       )}
-      <p className="text-[13px] text-rz-navy">Only one OTP channel is active at a time. Switching to one automatically deactivates the other; codes already sent stay valid until they expire.</p>
+      <p className="text-[13px] text-rz-navy">The active channel is the pre-selected default. On the website members choose for themselves between E-mail and WhatsApp (both shown whenever both are configured). Codes already sent stay valid until they expire.</p>
       <div role="radiogroup" aria-label="OTP delivery provider" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {view.providers.map((p) => {
           const Icon = ICON[p.key];

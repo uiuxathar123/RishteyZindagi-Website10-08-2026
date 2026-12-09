@@ -1,5 +1,14 @@
 /**
- * WhatsApp OTP provider — WhatsApp Business Cloud API (Meta), AUTHENTICATION template.
+ * WhatsApp OTP provider. Two vendors, chosen by WHATSAPP_OTP_VENDOR:
+ *
+ *  "bhashsms" — BhashSMS WhatsApp (sender BUZWAP), approved auth template:
+ *    GET https://bhashsms.com/api/sendmsgutil.php?user=&pass=&sender=&phone=<10 digits>
+ *        &text=<BHASHSMS_OTP_TEMPLATE>&priority=wa&stype=auth&Params=<code>
+ *    Accepted = body starts with "S." (e.g. "S.976410"). Note: BhashSMS also answers
+ *    "S." for a number that is not on WhatsApp, so a non-WhatsApp number is not detected
+ *    here — the member can ask for the code by e-mail instead on the code screen.
+ *
+ *  unset — WhatsApp Business Cloud API (Meta), AUTHENTICATION template:
  *
  *   POST {base}/{version}/{WHATSAPP_PHONE_NUMBER_ID}/messages
  *   Authorization: Bearer {WHATSAPP_API_KEY}     (permanent system-user access token)
@@ -28,6 +37,11 @@ import { resolveOtpDestination } from "./destination";
 import { EmailOtpProvider } from "./email.provider";
 
 const DEFAULT_BASE = "https://graph.facebook.com";
+const BHASH_BASE = "https://bhashsms.com/api";
+
+function isBhash(): boolean {
+  return (getEnv().WHATSAPP_OTP_VENDOR ?? "").trim().toLowerCase() === "bhashsms";
+}
 
 export class WhatsAppOtpProvider implements OtpProvider {
   readonly method = "WHATSAPP" as const;
@@ -37,6 +51,13 @@ export class WhatsAppOtpProvider implements OtpProvider {
   missingSettings(): string[] {
     const env = getEnv();
     const m: string[] = [];
+    if (isBhash()) {
+      if (!env.BHASHSMS_USER) m.push("BHASHSMS_USER");
+      if (!env.BHASHSMS_PASS) m.push("BHASHSMS_PASS");
+      if (!env.BHASHSMS_SENDER) m.push("BHASHSMS_SENDER");
+      if (!env.BHASHSMS_OTP_TEMPLATE) m.push("BHASHSMS_OTP_TEMPLATE");
+      return m;
+    }
     if (!env.WHATSAPP_API_KEY) m.push("WHATSAPP_API_KEY");
     if (!env.WHATSAPP_PHONE_NUMBER_ID) m.push("WHATSAPP_PHONE_NUMBER_ID");
     if (!env.WHATSAPP_OTP_TEMPLATE_NAME) m.push("WHATSAPP_OTP_TEMPLATE_NAME");
@@ -52,7 +73,7 @@ export class WhatsAppOtpProvider implements OtpProvider {
       throw new ServiceUnavailableError(`WhatsApp OTP delivery is not configured. Set ${this.missingSettings().join(", ")}.`);
     }
     const dest = await resolveOtpDestination(params.to, params.purpose);
-    if (dest.mobile && (await this.sendWhatsApp(`91${dest.mobile}`, params.code))) return;
+    if (dest.mobile && (await (isBhash() ? this.sendBhash(dest.mobile, params.code) : this.sendWhatsApp(`91${dest.mobile}`, params.code)))) return;
 
     // Fallback to e-mail so a member without WhatsApp is never locked out.
     if ((dest.email || params.contactEmail) && this.emailFallback.isConfigured()) {
@@ -60,6 +81,30 @@ export class WhatsAppOtpProvider implements OtpProvider {
       return;
     }
     throw new ServiceUnavailableError("The WhatsApp code could not be sent right now. Please try again shortly.");
+  }
+
+  /** true = BhashSMS accepted the message. Never throws for a delivery problem; never logs the URL (it holds the password). */
+  private async sendBhash(mobile10: string, code: string): Promise<boolean> {
+    const env = getEnv();
+    const q = new URLSearchParams({
+      user: env.BHASHSMS_USER as string,
+      pass: env.BHASHSMS_PASS as string,
+      sender: env.BHASHSMS_SENDER as string,
+      phone: mobile10,
+      text: env.BHASHSMS_OTP_TEMPLATE as string,
+      priority: "wa",
+      stype: "auth",
+      Params: code,
+    });
+    try {
+      const res = await httpRequest("BhashSMS", `${resolveBase(env.BHASHSMS_API_BASE, BHASH_BASE)}/sendmsgutil.php?${q.toString()}`, { method: "GET", timeoutMs: 10_000 });
+      if (res.status === 200 && /^S\.\w+/.test(res.text.trim())) return true;
+      logError("bhashsms-otp-rejected", new Error(`BhashSMS answered HTTP ${res.status}`), { channel: "WHATSAPP", httpStatus: res.status });
+      return false;
+    } catch (err) {
+      logError("bhashsms-otp-unreachable", err instanceof Error ? new Error(err.message) : new Error("error"), { channel: "WHATSAPP" });
+      return false;
+    }
   }
 
   /** true = Meta accepted the message. Never throws for a delivery problem. */
