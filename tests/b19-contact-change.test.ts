@@ -103,9 +103,11 @@ describe("mobile change", () => {
     const [otherRow] = await db.select().from(users).where(eq(users.id, other.userId));
     expect((await request(m.sessionToken, { type: "MOBILE", newValue: otherRow.mobileNumber, countryCode: "+91", password: PW })).status).toBe(409);
     expect((await request(m.sessionToken, { type: "MOBILE", newValue: "12", password: PW })).status).toBe(400);
+    expect((await request(m.sessionToken, { type: "EMAIL", newValue: `np-${Date.now()}@example.com` })).status).toBe(400); // e-mail still needs the password
     expect((await request(m.sessionToken, { type: "MOBILE", newValue: "9876500001", countryCode: "91", password: PW })).status).toBe(400);
 
-    const r = await request(m.sessionToken, { type: "MOBILE", newValue: "9876500001", countryCode: "+91", password: PW });
+    // Owner decision: a mobile change needs no password — the WhatsApp code to the new number is the proof.
+    const r = await request(m.sessionToken, { type: "MOBILE", newValue: "9876500001", countryCode: "+91" });
     expect(r.status).toBe(200);
     expect((await r.json()).data.channel).toBe("WHATSAPP");
     const code = getDevOtpCode("+919876500001", "CONTACT_CHANGE")!;

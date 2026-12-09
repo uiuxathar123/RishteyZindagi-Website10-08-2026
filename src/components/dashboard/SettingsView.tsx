@@ -80,7 +80,7 @@ function AccountSection() {
         <Row label="Account status">{humanize(user.status)}</Row>
       </dl>
       <p className="mt-4 text-xs text-rz-muted">
-        Changing your e-mail address or mobile number needs your password and a code sent to the new one. Your other devices are signed out afterwards.
+        Changing your e-mail address needs your password and a code sent to the new address. Changing your mobile number needs only a WhatsApp code sent to the new number. Your other devices are signed out afterwards.
       </p>
     </Section>
   );

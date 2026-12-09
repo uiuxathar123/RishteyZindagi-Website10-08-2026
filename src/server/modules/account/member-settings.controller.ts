@@ -75,7 +75,12 @@ const contactBase = z.object({
   newValue: z.string().trim().min(3).max(200),
   countryCode: z.string().trim().max(5).optional(),
 });
-const contactRequestSchema = contactBase.extend({ password: z.string().min(1).max(200) }).strict();
+// The password is required to change the e-mail address. A mobile number is proven by the WhatsApp code alone
+// (owner decision): the e-mail on the account is told about the change and other devices are signed out.
+const contactRequestSchema = contactBase
+  .extend({ password: z.string().min(1).max(200).optional() })
+  .strict()
+  .refine((v) => v.type !== "EMAIL" || Boolean(v.password), { message: "Your password is required.", path: ["password"] });
 const contactConfirmSchema = contactBase.extend({ code: z.string().trim().min(4).max(10) }).strict();
 
 export async function requestContactChangeHandler(req: NextRequest) {

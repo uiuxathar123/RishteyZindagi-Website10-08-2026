@@ -11,13 +11,20 @@ import { useSearchParams } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { FieldError, FormAlert } from "./FormAlert";
 import { OtpChallengePanel, messageOf } from "./OtpChallengePanel";
-import { OtpChannelPicker, useOtpChannel } from "./OtpChannelPicker";
+import { useOtpChannel } from "./OtpChannelPicker";
+import { KeyRound, Mail, MessageCircle } from "lucide-react";
 import { safeNext } from "./safeNext";
 
-type Mode = "password" | "otp";
+/** Password, a code on WhatsApp (registered + verified mobile), or a code by e-mail. */
+type Mode = "password" | "whatsapp" | "email";
 type Verify = { kind: "device" | "login"; challenge: OtpChallenge } | null;
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
+const MODE_LABEL: Record<Mode, string> = {
+  password: "Password",
+  whatsapp: "WhatsApp OTP",
+  email: "Email OTP",
+};
 /** 10-digit Indian mobile, optionally typed with +91 / 91 / spaces. Returns the 10 digits. */
 function indianMobile(v: string): string | null {
   const m = /^(?:\+?91)?([6-9]\d{9})$/.exec(v.replace(/[\s\-()]/g, ""));
@@ -45,8 +52,15 @@ export function LoginForm() {
   const [verify, setVerify] = useState<Verify>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
-  const otpChannel = useOtpChannel();
+  const [fieldErrors, setFieldErrors] = useState<{
+    email?: string;
+    password?: string;
+  }>({});
+  // WhatsApp tab only when WhatsApp codes can actually be sent.
+  const { channels } = useOtpChannel();
+  const modes: Mode[] = channels.includes("WHATSAPP")
+    ? ["password", "whatsapp", "email"]
+    : ["password", "email"];
 
   function enter() {
     // Hard navigation: the session cookie was just set, so every server
@@ -55,6 +69,8 @@ export function LoginForm() {
   }
 
   function setModeSafe(m: Mode) {
+    // The mobile tab and the e-mail tabs take different values.
+    if ((m === "whatsapp") !== (mode === "whatsapp")) setEmail("");
     setMode(m);
     setError(null);
     setFieldErrors({});
@@ -66,10 +82,12 @@ export function LoginForm() {
     setError(null);
     const fe: typeof fieldErrors = {};
     const value = email.trim().toLowerCase();
-    // One-time-code login also accepts the registered (verified) mobile number.
-    const mobile = mode === "otp" && !value.includes("@") ? indianMobile(value) : null;
-    if (!mobile && !EMAIL_RE.test(value))
-      fe.email = mode === "otp" ? "Enter your registered email address or 10-digit mobile number." : "Enter the email address you registered with.";
+    // WhatsApp login takes the registered mobile number; the other two take the e-mail address.
+    const mobile = mode === "whatsapp" ? indianMobile(value) : null;
+    if (mode === "whatsapp" && !mobile)
+      fe.email = "Enter your registered 10-digit mobile number.";
+    if (mode !== "whatsapp" && !EMAIL_RE.test(value))
+      fe.email = "Enter the email address you registered with.";
     if (mode === "password" && !password) fe.password = "Enter your password.";
     setFieldErrors(fe);
     if (fe.email || fe.password) return;
@@ -77,7 +95,10 @@ export function LoginForm() {
     setPending(true);
     try {
       if (mode === "password") {
-        const res = await api.post<LoginResponse>("/auth/login", { email: value, password });
+        const res = await api.post<LoginResponse>("/auth/login", {
+          email: value,
+          password,
+        });
         if ("deviceVerificationRequired" in res) {
           setVerify({ kind: "device", challenge: res });
         } else {
@@ -87,10 +108,15 @@ export function LoginForm() {
       } else {
         const c = await api.post<Omit<OtpChallenge, "identifier">>(
           "/auth/request-login-otp",
-          mobile ? { mobileNumber: mobile, channel: otpChannel.channel } : { email: value, channel: otpChannel.channel }
+          mobile
+            ? { mobileNumber: mobile, channel: "WHATSAPP" }
+            : { email: value, channel: "EMAIL" },
         );
         // A mobile login is keyed on "+91XXXXXXXXXX" (resend and verify use the same string).
-        setVerify({ kind: "login", challenge: { ...c, identifier: mobile ? `+91${mobile}` : value } });
+        setVerify({
+          kind: "login",
+          challenge: { ...c, identifier: mobile ? `+91${mobile}` : value },
+        });
       }
       setEmail(mobile ? `+91 ${mobile}` : value);
     } catch (err) {
@@ -120,8 +146,8 @@ export function LoginForm() {
         </h2>
         {device && (
           <p className="mb-4 text-sm text-rz-muted">
-            This looks like a device or browser we haven&apos;t seen on your account. Confirm it&apos;s you to finish
-            logging in.
+            This looks like a device or browser we haven&apos;t seen on your
+            account. Confirm it&apos;s you to finish logging in.
           </p>
         )}
         <OtpChallengePanel
@@ -134,10 +160,18 @@ export function LoginForm() {
           submitLabel={device ? "Verify & log in" : "Log in"}
           onSubmit={async (code) => {
             if (device) {
-              await api.post("/auth/verify-device", { identifier: verify.challenge.identifier, code });
+              await api.post("/auth/verify-device", {
+                identifier: verify.challenge.identifier,
+                code,
+              });
             } else {
               const id = verify.challenge.identifier;
-              await api.post("/auth/verify-login-otp", id.includes("@") ? { email: id, code } : { mobileNumber: id, code });
+              await api.post(
+                "/auth/verify-login-otp",
+                id.includes("@")
+                  ? { email: id, code }
+                  : { mobileNumber: id, code },
+              );
             }
             enter();
             // keep the button disabled while the browser navigates
@@ -168,38 +202,81 @@ export function LoginForm() {
         </FormAlert>
       )}
 
-      <div className="mb-6 grid grid-cols-2 gap-1 rounded-full bg-rz-cream p-1" role="tablist" aria-label="Login method">
-        {(["password", "otp"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            role="tab"
-            aria-selected={mode === m}
-            onClick={() => setModeSafe(m)}
-            className={cn(
-              "rz-focus rounded-full py-2 text-sm font-semibold transition-colors",
-              mode === m ? "bg-white text-rz-maroon shadow-card-sm" : "text-rz-muted hover:text-rz-navy"
-            )}
-          >
-            {m === "password" ? "Password" : "One-time code"}
-          </button>
-        ))}
+      <div
+        className={cn(
+          "mb-6 grid gap-1 rounded-full bg-rz-cream p-1",
+          modes.length === 3 ? "grid-cols-3" : "grid-cols-2",
+        )}
+        role="tablist"
+        aria-label="Login method"
+      >
+        {modes.map((m) => {
+          const Icon =
+            m === "password"
+              ? KeyRound
+              : m === "whatsapp"
+                ? MessageCircle
+                : Mail;
+          return (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => setModeSafe(m)}
+              className={cn(
+                "rz-focus flex items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] font-semibold transition-colors sm:text-sm",
+                mode === m
+                  ? "bg-white text-rz-maroon shadow-card-sm"
+                  : "text-rz-muted hover:text-rz-navy",
+              )}
+            >
+              <Icon
+                className={cn(
+                  "h-4 w-4 shrink-0",
+                  m === "whatsapp" && mode === m ? "text-[#128C4A]" : "",
+                )}
+                aria-hidden
+              />
+              {MODE_LABEL[m]}
+            </button>
+          );
+        })}
       </div>
 
       <form className="space-y-5" onSubmit={submit} noValidate>
         <div>
-          <FieldLabel htmlFor="login-email">{mode === "otp" ? "Email address or mobile number" : "Email address"}</FieldLabel>
-          <Input
-            id="login-email"
-            name="email"
-            type={mode === "otp" ? "text" : "email"}
-            autoComplete="username"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder={mode === "otp" ? "you@example.com or 98765 43210" : "you@example.com"}
-            aria-invalid={fieldErrors.email ? true : undefined}
-            aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
-          />
+          <FieldLabel htmlFor="login-email">
+            {mode === "whatsapp" ? "Registered mobile number" : "Email address"}
+          </FieldLabel>
+          <div
+            className={cn(mode === "whatsapp" && "flex items-stretch gap-2")}
+          >
+            {mode === "whatsapp" && (
+              <span
+                className="flex items-center rounded-md border border-rz-border bg-rz-cream px-3 text-sm font-semibold text-rz-navy"
+                aria-hidden
+              >
+                +91
+              </span>
+            )}
+            <Input
+              id="login-email"
+              name={mode === "whatsapp" ? "mobile" : "email"}
+              type={mode === "whatsapp" ? "tel" : "email"}
+              inputMode={mode === "whatsapp" ? "numeric" : "email"}
+              autoComplete={mode === "whatsapp" ? "tel-national" : "username"}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={
+                mode === "whatsapp" ? "98765 43210" : "you@example.com"
+              }
+              aria-invalid={fieldErrors.email ? true : undefined}
+              aria-describedby={
+                fieldErrors.email ? "login-email-error" : undefined
+              }
+            />
+          </div>
           <FieldError id="login-email-error">{fieldErrors.email}</FieldError>
         </div>
 
@@ -207,7 +284,10 @@ export function LoginForm() {
           <div>
             <div className="flex items-center justify-between">
               <FieldLabel htmlFor="login-password">Password</FieldLabel>
-              <Link href="/forgot-password" className="rz-focus mb-1.5 text-xs font-semibold text-rz-maroon">
+              <Link
+                href="/forgot-password"
+                className="rz-focus mb-1.5 text-xs font-semibold text-rz-maroon"
+              >
                 Forgot password?
               </Link>
             </div>
@@ -220,37 +300,54 @@ export function LoginForm() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               aria-invalid={fieldErrors.password ? true : undefined}
-              aria-describedby={fieldErrors.password ? "login-password-error" : undefined}
+              aria-describedby={
+                fieldErrors.password ? "login-password-error" : undefined
+              }
             />
-            <FieldError id="login-password-error">{fieldErrors.password}</FieldError>
+            <FieldError id="login-password-error">
+              {fieldErrors.password}
+            </FieldError>
           </div>
         ) : (
-          <div className="space-y-3">
-            <OtpChannelPicker
-              channels={otpChannel.channels}
-              value={otpChannel.channel}
-              onChange={otpChannel.setChannel}
-              whatsappHint="Your registered mobile"
-              emailHint="Your registered email"
-            />
-            <p className="rounded-md bg-rz-peach/50 px-4 py-3 text-xs leading-relaxed text-rz-text">
-              Using your mobile number works once it is verified (Dashboard → Settings). We&apos;ll send a one-time verification code
-              {otpChannel.channel === "WHATSAPP" ? " on WhatsApp to your registered mobile number" : otpChannel.channel === "EMAIL" ? " to your registered email" : " to your registered contact"} to
-              log you in — no password needed.
-            </p>
-          </div>
+          <p className="rounded-md bg-rz-peach/50 px-4 py-3 text-xs leading-relaxed text-rz-text">
+            {mode === "whatsapp" ? (
+              <>
+                We&apos;ll send a one-time code on <strong>WhatsApp</strong> to
+                your mobile number — no password needed. Works for a verified
+                mobile number (verify it once in Dashboard → Settings).
+              </>
+            ) : (
+              <>
+                We&apos;ll e-mail a one-time code to your registered email
+                address — no password needed.
+              </>
+            )}
+          </p>
         )}
 
         {error && <FormAlert tone="error">{error}</FormAlert>}
 
         <Button type="submit" fullWidth size="lg" disabled={pending}>
-          {pending ? "Please wait…" : mode === "password" ? "Log In" : "Send Verification Code"}
+          {pending
+            ? "Please wait…"
+            : mode === "password"
+              ? "Log In"
+              : mode === "whatsapp"
+                ? "Send WhatsApp Code"
+                : "Send Email Code"}
         </Button>
       </form>
 
       <p className="mt-6 text-center text-sm text-rz-muted">
         New to RishteyZindagi?{" "}
-        <Link href={requestedNext ? `/signup?next=${encodeURIComponent(requestedNext)}` : "/signup"} className="rz-focus font-semibold text-rz-maroon">
+        <Link
+          href={
+            requestedNext
+              ? `/signup?next=${encodeURIComponent(requestedNext)}`
+              : "/signup"
+          }
+          className="rz-focus font-semibold text-rz-maroon"
+        >
           Create a free profile
         </Link>
       </p>

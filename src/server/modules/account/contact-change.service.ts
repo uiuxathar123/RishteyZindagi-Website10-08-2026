@@ -2,12 +2,12 @@
  * B19: change the e-mail address or mobile number on a member account.
  *
  * Two steps, both for the signed-in member:
- *   1. request  — current password + the new value. A one-time code (purpose CONTACT_CHANGE) is sent to the NEW
+ *   1. request  — the new value (+ current password for an e-mail change; a mobile change is proven by the WhatsApp code). A one-time code (purpose CONTACT_CHANGE) is sent to the NEW
  *                 address / number (e-mail over SMTP, mobile over SMS), proving the member controls it.
  *   2. confirm  — the code. The account is updated, the new contact is marked verified, every OTHER session is signed
  *                 out, and the member is told (in-app, and by e-mail to the previous address when SMTP is configured).
  *
- * Rules: the password is always required (a stolen session alone cannot re-point the account); the code is bound to the
+ * Rules: the password is required for an e-mail change (a mobile change is announced to the account e-mail instead); the code is bound to the
  * member, the type and the exact new value; the new value must not belong to anyone else (re-checked at confirm, and
  * the unique indexes are the final arbiter); this step can never be switched off in Platform Settings.
  */
@@ -63,12 +63,15 @@ async function assertAvailable(userId: string, type: ContactType, value: string)
   if (taken) throw new ConflictError(type === "EMAIL" ? "That e-mail address is already used by another account." : "That mobile number is already used by another account.", { field: "newValue" });
 }
 
-export async function requestContactChange(ctx: AuthContext, input: ContactChangeInput & { password: string }, meta: Meta) {
+export async function requestContactChange(ctx: AuthContext, input: ContactChangeInput & { password?: string }, meta: Meta) {
   const userId = requireMember(ctx);
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user) throw new AuthenticationError("Invalid or expired session.");
   // 403, not 401: the session is valid, only the re-authentication failed. A 401 makes the BFF discard the session cookie.
-  if (!(await verifyPassword(input.password, user.passwordHash))) throw new AuthorizationError("The password is incorrect.");
+  // E-mail change: password required. Mobile change: the WhatsApp code to the new number is the proof (owner decision).
+  if (input.type === "EMAIL" || input.password) {
+    if (!input.password || !(await verifyPassword(input.password, user.passwordHash))) throw new AuthorizationError("The password is incorrect.");
+  }
 
   const n = normalise(input);
   if (input.type === "EMAIL" ? n.value === user.email : n.value === user.mobileNumber) throw new ValidationError("That is already your current " + (input.type === "EMAIL" ? "e-mail address." : "mobile number."), [{ path: "newValue", message: "Already your current value." }]);
@@ -153,9 +156,14 @@ export async function confirmContactChange(ctx: AuthContext, input: ContactChang
     body: "If this wasn't you, reset your password straight away and contact support.",
     dedupeKey: `contact_changed:${userId}:${now.getTime()}`,
   });
-  if (input.type === "EMAIL" && isMailerConfigured()) {
+  if (isMailerConfigured()) {
     try {
-      await sendMail({ to: before.email, subject: "Your RishteyZindagi e-mail address was changed", text: `The e-mail address on your RishteyZindagi account was changed to ${maskEmail(n.value)}.\n\nIf you did not do this, reset your password immediately and contact support.` }, "contact-change-notice");
+      await sendMail(
+        input.type === "EMAIL"
+          ? { to: before.email, subject: "Your RishteyZindagi e-mail address was changed", text: `The e-mail address on your RishteyZindagi account was changed to ${maskEmail(n.value)}.\n\nIf you did not do this, reset your password immediately and contact support.` }
+          : { to: before.email, subject: "Your RishteyZindagi mobile number was changed", text: `The mobile number on your RishteyZindagi account was changed to +91 ${maskMobile(n.value)} and verified on WhatsApp.\n\nIf you did not do this, reset your password immediately and contact support.` },
+        "contact-change-notice"
+      );
     } catch (e) {
       logError("contact-change-notice-failed", e, { userId });
     }

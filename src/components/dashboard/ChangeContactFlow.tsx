@@ -39,7 +39,7 @@ export function ChangeContactFlow({ kind }: { kind: Kind }) {
 
   async function onRequest(e: FormEvent) {
     e.preventDefault();
-    const res = await request.run({ type: kind, newValue: value.trim(), ...(kind === "MOBILE" ? { countryCode: "+91" } : {}), password });
+    const res = await request.run({ type: kind, newValue: value.trim(), ...(kind === "MOBILE" ? { countryCode: "+91" } : { password }) });
     if (res) {
       setPassword("");
       setSentTo(res.sentTo);
@@ -80,19 +80,23 @@ export function ChangeContactFlow({ kind }: { kind: Kind }) {
             <Input id={`cc-${kind}-new`} type={kind === "EMAIL" ? "email" : "tel"} inputMode={kind === "EMAIL" ? "email" : "numeric"} required value={value} onChange={(e) => setValue(e.target.value)} />
             {kind === "MOBILE" && <p className="mt-1 text-xs text-rz-muted">10-digit Indian mobile number, without +91.</p>}
           </div>
-          <div>
-            <FieldLabel htmlFor={`cc-${kind}-pw`}>Your password</FieldLabel>
-            <Input id={`cc-${kind}-pw`} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-          </div>
+          {kind === "EMAIL" ? (
+            <div>
+              <FieldLabel htmlFor={`cc-${kind}-pw`}>Your password</FieldLabel>
+              <Input id={`cc-${kind}-pw`} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            </div>
+          ) : (
+            <p className="text-xs text-rz-muted">We&apos;ll send a code on WhatsApp to the new number. Entering it changes and verifies your mobile number.</p>
+          )}
           {request.error && <FormAlert tone="error">{request.error.kind === "forbidden" ? "That password is not correct." : request.error.kind === "rate_limited" ? "Too many attempts. Please try again later." : request.error.firstIssue ?? request.error.friendlyMessage}</FormAlert>}
           <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={request.pending || !value.trim() || !password}>{request.pending ? "Sending…" : "Send code"}</Button>
+            <Button type="submit" size="sm" disabled={request.pending || !value.trim() || (kind === "EMAIL" && !password)}>{request.pending ? "Sending…" : kind === "MOBILE" ? "Send WhatsApp code" : "Send code"}</Button>
             <Button type="button" size="sm" variant="ghost" onClick={reset}>Cancel</Button>
           </div>
         </form>
       ) : (
         <form onSubmit={onConfirm} className="space-y-3" noValidate>
-          <p className="text-sm text-rz-text">We sent a code to <strong>{sentTo}</strong>. Enter it to confirm the change.</p>
+          <p className="text-sm text-rz-text">We sent a code {kind === "MOBILE" ? "on WhatsApp " : ""}to <strong>{sentTo}</strong>. Enter it to confirm the change.</p>
           <div>
             <FieldLabel htmlFor={`cc-${kind}-code`}>Verification code</FieldLabel>
             <Input id={`cc-${kind}-code`} inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value)} />
