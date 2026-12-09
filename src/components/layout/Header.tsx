@@ -3,28 +3,127 @@
 import { Container } from "@/components/ui/Container";
 import { HeaderActions, useHeaderSession } from "./HeaderAuth";
 import { cn } from "@/lib/utils";
-import { Heart, Menu, X } from "lucide-react";
+import { ChevronDown, Heart, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-// Order matches the global design spec's primary navigation exactly
-// (Home, How It Works, Search, Membership, Success Stories, Safety,
-// About). Blog is real, substantive content built in Phase 2 — it's kept
-// as an additional item after the spec's list rather than removed, since
-// hiding already-built content isn't something the brief asked for.
-// Matchmaking (Personal Matchmaking) added after Membership at the owner's request (2026-11-09).
-const NAV_LINKS = [
-  { href: "/", label: "Home" },
-  { href: "/how-it-works", label: "How It Works" },
+// Owner request (2026-12-09): About, Safety, How It Works and Blog live in a dropdown under Home.
+// Matchmaking (Personal Matchmaking) sits after Membership at the owner's request (2026-11-09).
+type NavLink = { href: string; label: string; children?: { href: string; label: string }[] };
+const NAV_LINKS: NavLink[] = [
+  {
+    href: "/",
+    label: "Home",
+    children: [
+      { href: "/about", label: "About" },
+      { href: "/safety", label: "Safety" },
+      { href: "/how-it-works", label: "How It Works" },
+      { href: "/blog", label: "Blog" },
+    ],
+  },
   { href: "/search", label: "Search" },
   { href: "/membership", label: "Membership" },
   { href: "/personal-matchmaking", label: "Matchmaking" },
   { href: "/success-stories", label: "Success Stories" },
-  { href: "/safety", label: "Safety" },
-  { href: "/about", label: "About" },
-  { href: "/blog", label: "Blog" },
 ];
+
+const isUnder = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
+const groupActive = (pathname: string, link: NavLink) => isUnder(pathname, link.href) || Boolean(link.children?.some((c) => isUnder(pathname, c.href)));
+
+/** Desktop dropdown: opens on hover, on click of the arrow, and from the keyboard; closes on Escape / outside click. */
+function NavDropdown({ link, pathname }: { link: NavLink; pathname: string }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | null>(null);
+  const active = groupActive(pathname, link);
+  const menuId = `nav-menu-${link.label.toLowerCase().replace(/\s+/g, "-")}`;
+
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        btnRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const enter = () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    setOpen(true);
+  };
+  const leave = () => {
+    closeTimer.current = window.setTimeout(() => setOpen(false), 120);
+  };
+
+  return (
+    <div ref={wrapRef} className="relative" onMouseEnter={enter} onMouseLeave={leave}>
+      <div className="flex items-center gap-0.5">
+        <Link
+          href={link.href}
+          aria-current={pathname === link.href ? "page" : undefined}
+          className={cn(
+            "rz-focus relative py-1.5 text-[14.5px] font-medium text-rz-text transition-colors hover:text-rz-maroon",
+            active && "font-semibold text-rz-maroon"
+          )}
+        >
+          {link.label}
+          {active && <span className="absolute -bottom-0.5 left-0 right-0 h-0.5 rounded-full bg-rz-maroon" />}
+        </Link>
+        <button
+          ref={btnRef}
+          type="button"
+          aria-label={`More pages under ${link.label}`}
+          aria-expanded={open}
+          aria-controls={menuId}
+          onClick={() => setOpen((v) => !v)}
+          className={cn("rz-focus flex h-7 w-6 items-center justify-center rounded text-rz-muted hover:text-rz-maroon", active && "text-rz-maroon")}
+        >
+          <ChevronDown className={cn("h-4 w-4 transition-transform duration-150", open && "rotate-180")} aria-hidden />
+        </button>
+      </div>
+      <div
+        id={menuId}
+        className={cn(
+          "absolute left-1/2 top-full z-header w-52 -translate-x-1/2 pt-3 transition-opacity duration-150",
+          open ? "visible opacity-100" : "invisible opacity-0"
+        )}
+      >
+        <ul className="rounded-lg border border-rz-border bg-white p-1.5 shadow-card-sm">
+          {link.children?.map((c) => {
+            const on = isUnder(pathname, c.href);
+            return (
+              <li key={c.href}>
+                <Link
+                  href={c.href}
+                  aria-current={pathname === c.href ? "page" : undefined}
+                  className={cn(
+                    "rz-focus block rounded-md px-3 py-2.5 text-[14.5px] text-rz-text transition-colors hover:bg-rz-cream hover:text-rz-maroon",
+                    on && "bg-rz-cream font-semibold text-rz-maroon"
+                  )}
+                >
+                  {c.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
 
 export function Logo({ variant = "default" }: { variant?: "default" | "inverted" }) {
   const inverted = variant === "inverted";
@@ -56,7 +155,9 @@ export function Logo({ variant = "default" }: { variant?: "default" | "inverted"
 export function Header() {
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "/";
+  // Mobile: which group's sub-pages are shown — open by default when you are on one of them.
+  const [mobileOpen, setMobileOpen] = useState<string | null>(null);
   const { session, logout, loggingOut } = useHeaderSession();
   const drawerRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -71,6 +172,8 @@ export function Header() {
 
   useEffect(() => {
     setDrawerOpen(false);
+    const g = NAV_LINKS.find((l) => l.children?.some((c) => isUnder(pathname, c.href)));
+    setMobileOpen(g ? g.href : null);
   }, [pathname]);
 
   // Body scroll lock + Escape-to-close + focus-first-link while the
@@ -121,12 +224,13 @@ export function Header() {
 
         <nav aria-label="Primary" className="hidden flex-1 items-center justify-center gap-5 xl:flex 2xl:gap-7">
           {NAV_LINKS.map((link) => {
-            const active = pathname === link.href;
+            if (link.children) return <NavDropdown key={link.href} link={link} pathname={pathname} />;
+            const active = isUnder(pathname, link.href);
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                aria-current={active ? "page" : undefined}
+                aria-current={pathname === link.href ? "page" : undefined}
                 className={cn(
                   "rz-focus relative py-1.5 text-[14.5px] font-medium text-rz-text transition-colors hover:text-rz-maroon",
                   active && "font-semibold text-rz-maroon"
@@ -171,22 +275,53 @@ export function Header() {
         aria-label="Mobile navigation"
         className={cn(
           "overflow-hidden bg-white transition-[max-height] duration-300 ease-rz xl:hidden",
-          drawerOpen ? "max-h-[520px] border-t border-rz-border" : "max-h-0"
+          drawerOpen ? "max-h-[640px] border-t border-rz-border" : "max-h-0"
         )}
       >
         <Container className="flex flex-col gap-1 py-4">
           {NAV_LINKS.map((link, i) => (
-            <Link
-              key={link.href}
-              ref={i === 0 ? firstDrawerLinkRef : undefined}
-              href={link.href}
-              className={cn(
-                "rz-focus rounded-md px-3 py-3 text-[15px] font-medium text-rz-text hover:bg-rz-peach/60",
-                pathname === link.href && "text-rz-maroon"
+            <div key={link.href}>
+              <div className="flex items-center">
+                <Link
+                  ref={i === 0 ? firstDrawerLinkRef : undefined}
+                  href={link.href}
+                  className={cn(
+                    "rz-focus flex-1 rounded-md px-3 py-3 text-[15px] font-medium text-rz-text hover:bg-rz-peach/60",
+                    pathname === link.href && "text-rz-maroon"
+                  )}
+                >
+                  {link.label}
+                </Link>
+                {link.children && (
+                  <button
+                    type="button"
+                    aria-label={`${mobileOpen === link.href ? "Hide" : "Show"} pages under ${link.label}`}
+                    aria-expanded={mobileOpen === link.href}
+                    onClick={() => setMobileOpen((v) => (v === link.href ? null : link.href))}
+                    className="rz-focus flex h-11 w-11 items-center justify-center rounded-md text-rz-muted hover:bg-rz-peach/60"
+                  >
+                    <ChevronDown className={cn("h-5 w-5 transition-transform duration-150", mobileOpen === link.href && "rotate-180")} aria-hidden />
+                  </button>
+                )}
+              </div>
+              {link.children && mobileOpen === link.href && (
+                <ul className="mb-1 ml-3 border-l-2 border-rz-border pl-2">
+                  {link.children.map((c) => (
+                    <li key={c.href}>
+                      <Link
+                        href={c.href}
+                        className={cn(
+                          "rz-focus block rounded-md px-3 py-2.5 text-[14.5px] text-rz-text hover:bg-rz-peach/60",
+                          pathname === c.href && "font-semibold text-rz-maroon"
+                        )}
+                      >
+                        {c.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               )}
-            >
-              {link.label}
-            </Link>
+            </div>
           ))}
           <div className="mt-2 flex gap-3 px-3 pb-2">
             <HeaderActions session={session} onLogout={logout} loggingOut={loggingOut} layout="stacked" />
