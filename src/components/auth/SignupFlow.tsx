@@ -553,7 +553,7 @@ export function SignupFlow() {
 
       {step === 3 && (
         <div className="py-2">
-          <ThreadRings className="w-40 text-rz-gold" />
+          <ThreadRings className="w-48 text-rz-gold" />
           <h2 className="mt-5 font-serif text-3xl font-semibold text-rz-navy">Welcome, {d.name.split(" ")[0] || "to RishteyZindagi"}</h2>
           <p className="mt-2 max-w-md text-[15px] leading-relaxed text-rz-muted">
             Your account is ready and you&apos;re signed in. Add photos, family details and partner preferences next — complete profiles
