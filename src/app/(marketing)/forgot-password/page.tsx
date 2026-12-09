@@ -1,34 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Container } from "@/components/ui/Container";
+import { AuthShell } from "@/components/auth/AuthShell";
 import { ResetPasswordFlow } from "@/components/auth/ResetPasswordFlow";
 
 export const metadata: Metadata = {
   title: "Reset Your Password",
-  description: "Reset your RishteyZindagi password with a one-time verification code.",
+  description: "Reset your RishteyZindagi password with a one-time code on WhatsApp or e-mail.",
   alternates: { canonical: "/forgot-password" },
 };
 
 export default function ForgotPasswordPage() {
   return (
-    <Container className="flex min-h-[70vh] items-center justify-center py-16">
-      <div className="w-full max-w-md">
-        <div className="mb-8 text-center">
-          <h1 className="font-serif text-3xl font-bold text-rz-navy">Reset your password</h1>
-          <p className="mt-2 text-sm text-rz-muted">
-            We&apos;ll email you a one-time code. Resetting signs you out of every device.
-          </p>
-        </div>
-        <div className="rounded-xl border border-rz-border bg-white p-6 shadow-card-sm md:p-8">
-          <ResetPasswordFlow />
-        </div>
-        <p className="mt-6 text-center text-sm text-rz-muted">
+    <AuthShell
+      title="Reset your password"
+      subtitle="We'll send a one-time code on WhatsApp or e-mail. Resetting signs you out of every device."
+      panelTitle="Locked out? It happens."
+      panelText="A one-time code is all you need to set a new password and get back to your matches."
+      footer={
+        <>
           Remembered it?{" "}
-          <Link href="/login" className="rz-focus font-semibold text-rz-maroon">
+          <Link href="/login" className="rz-focus font-semibold text-rz-maroon hover:underline">
             Back to log in
           </Link>
-        </p>
-      </div>
-    </Container>
+        </>
+      }
+    >
+      <ResetPasswordFlow />
+    </AuthShell>
   );
 }

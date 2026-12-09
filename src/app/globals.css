@@ -58,3 +58,13 @@ body {
 .animate-rz-ring {
   animation: rz-ring-rotate 16s linear infinite;
 }
+
+/* Auth pages: the gold thread draws itself once (reduced-motion collapses it to the final frame). */
+.rz-thread {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: rz-thread-draw 1.8s cubic-bezier(0.65, 0, 0.35, 1) 0.15s forwards;
+}
+@keyframes rz-thread-draw {
+  to { stroke-dashoffset: 0; }
+}

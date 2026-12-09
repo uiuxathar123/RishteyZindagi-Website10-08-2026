@@ -192,15 +192,17 @@ export interface MemberOtpChannels {
   channels: MemberOtpChannel[];
   /** Pre-selected choice: the channel the Super Admin marked active, when it is available. */
   defaultChannel: MemberOtpChannel | null;
+  /** Number of digits in every code (so the website can draw the right number of boxes). */
+  codeLength: number;
 }
 
 /** Public, non-secret: which delivery channels a member can choose between. */
 export async function getMemberOtpChannels(): Promise<MemberOtpChannels> {
   const config = await otpConfigRepo.get();
-  if (!config.enabled) return { channels: [], defaultChannel: null };
+  if (!config.enabled) return { channels: [], defaultChannel: null, codeLength: config.otpLength };
   const channels = MEMBER_CHANNELS.filter((m) => getOtpProvider(m, config.devMode).isConfigured());
   const active = channels.find((c) => c === config.activeMethod);
-  return { channels, defaultChannel: active ?? channels[0] ?? null };
+  return { channels, defaultChannel: active ?? channels[0] ?? null, codeLength: config.otpLength };
 }
 
 /** The member's requested channel when it is available; otherwise undefined (= the platform default). */

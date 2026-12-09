@@ -16,6 +16,7 @@ import { FormEvent, useState } from "react";
 import { FieldError, FormAlert } from "./FormAlert";
 import { OtpChallengePanel, messageOf } from "./OtpChallengePanel";
 import { OtpChannelPicker, useOtpChannel } from "./OtpChannelPicker";
+import { PasswordInput } from "./PasswordInput";
 
 type Step = "email" | "reset" | "done";
 
@@ -132,26 +133,25 @@ export function ResetPasswordFlow({
         </p>
         <div>
           <FieldLabel htmlFor="reset-new-password">New password</FieldLabel>
-          <Input
+          <PasswordInput
             id="reset-new-password"
-            type="password"
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="At least 8 characters"
-            aria-invalid={pwError ? true : undefined}
+            showStrength
+            invalid={Boolean(pwError)}
             aria-describedby={pwError ? "reset-pw-error" : undefined}
           />
         </div>
         <div>
           <FieldLabel htmlFor="reset-confirm-password">Confirm new password</FieldLabel>
-          <Input
+          <PasswordInput
             id="reset-confirm-password"
-            type="password"
             autoComplete="new-password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
-            placeholder="Re-enter password"
+            placeholder="Type it again"
           />
           <FieldError id="reset-pw-error">{pwError}</FieldError>
         </div>

@@ -1,0 +1,86 @@
+import { ShieldCheck, MessageCircle, EyeOff } from "lucide-react";
+import type { ReactNode } from "react";
+import { ThreadRings } from "./ThreadRings";
+
+/**
+ * Split layout for Log in / Create profile / Forgot password.
+ * Left (desktop) / top (mobile): a quiet navy panel with the gold thread and three plain assurances.
+ * Right: the form on an ivory sheet. Content is left-aligned; the form column is capped at a readable width.
+ */
+export function AuthShell({
+  title,
+  subtitle,
+  panelTitle,
+  panelText,
+  children,
+  footer,
+  wide = false,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  panelTitle: string;
+  panelText: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  /** Sign-up needs a wider form column (two-column fields). */
+  wide?: boolean;
+}) {
+  return (
+    <div className="bg-rz-ivory">
+      <div className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-[1280px] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        {/* Story panel */}
+        <aside className="relative overflow-hidden bg-rz-navy px-5 pb-8 pt-7 text-white sm:px-8 lg:px-12 lg:py-14">
+          <div className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(circle_at_1px_1px,#E1BE83_1px,transparent_0)] [background-size:22px_22px]" aria-hidden />
+          <div className="relative flex h-full flex-col">
+            <ThreadRings className="w-40 text-rz-gold-soft sm:w-48 lg:w-56" />
+            <h2 className="mt-5 max-w-md font-serif text-[1.65rem] font-semibold leading-tight sm:text-3xl lg:mt-10 lg:text-[2.6rem] lg:leading-[1.12]">
+              {panelTitle}
+            </h2>
+            <p className="mt-3 max-w-md text-[15px] leading-relaxed text-white/75 lg:mt-5 lg:text-base">{panelText}</p>
+
+            <ul className="mt-10 hidden max-w-md space-y-5 lg:block">
+              <Assurance icon={<ShieldCheck className="h-5 w-5" />} title="Real, verified contacts">
+                Every member confirms their mobile number or e-mail with a one-time code.
+              </Assurance>
+              <Assurance icon={<MessageCircle className="h-5 w-5" />} title="Codes on WhatsApp or e-mail">
+                Sign in with a one-time code — no password to remember if you prefer.
+              </Assurance>
+              <Assurance icon={<EyeOff className="h-5 w-5" />} title="You decide who sees you">
+                Hide your profile or photos whenever you like from Settings.
+              </Assurance>
+            </ul>
+
+            <p className="mt-auto hidden pt-12 text-sm text-white/55 lg:block">
+              Need help signing in?{" "}
+              <a href="/contact" className="rz-focus font-semibold text-rz-gold-soft hover:underline">
+                Contact our team
+              </a>
+            </p>
+          </div>
+        </aside>
+
+        {/* Form sheet */}
+        <section className="flex justify-center px-5 py-10 sm:px-8 lg:items-center lg:px-14 lg:py-14">
+          <div className={wide ? "w-full max-w-[600px]" : "w-full max-w-[440px]"}>
+            <h1 className="font-serif text-[2rem] font-semibold leading-tight text-rz-navy sm:text-[2.35rem]">{title}</h1>
+            {subtitle && <p className="mt-2 text-[15px] leading-relaxed text-rz-muted">{subtitle}</p>}
+            <div className="mt-8">{children}</div>
+            {footer && <div className="mt-8 border-t border-rz-border pt-6 text-sm text-rz-muted">{footer}</div>}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Assurance({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-4">
+      <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-rz-gold-soft/40 text-rz-gold-soft">{icon}</span>
+      <span>
+        <span className="block font-semibold text-white">{title}</span>
+        <span className="mt-0.5 block text-sm leading-relaxed text-white/65">{children}</span>
+      </span>
+    </li>
+  );
+}

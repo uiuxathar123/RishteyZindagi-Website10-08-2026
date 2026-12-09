@@ -37,7 +37,7 @@ function loadChannels(): Promise<OtpChannelsResponse> {
   if (!cache) {
     cache = api.get<OtpChannelsResponse>("/auth/otp-channels").catch(() => {
       cache = null;
-      return { channels: [], defaultChannel: null };
+      return { channels: [], defaultChannel: null, codeLength: 6 };
     });
   }
   return cache;
@@ -46,6 +46,7 @@ function loadChannels(): Promise<OtpChannelsResponse> {
 /** Available channels + the member's current choice. `channel` is undefined while loading or when there is no choice to make. */
 export function useOtpChannel() {
   const [channels, setChannels] = useState<MemberOtpChannel[]>([]);
+  const [codeLength, setCodeLength] = useState(6);
   const [channel, setChannelState] = useState<MemberOtpChannel | undefined>(undefined);
 
   useEffect(() => {
@@ -53,6 +54,7 @@ export function useOtpChannel() {
     loadChannels().then((r) => {
       if (!alive) return;
       setChannels(r.channels);
+      if (r.codeLength && r.codeLength >= 4 && r.codeLength <= 10) setCodeLength(r.codeLength);
       const stored = readStored();
       setChannelState(stored && r.channels.includes(stored) ? stored : (r.defaultChannel ?? undefined));
     });
@@ -65,7 +67,7 @@ export function useOtpChannel() {
     setChannelState(v);
     store(v);
   };
-  return { channels, channel, setChannel, canChoose: channels.length > 1 };
+  return { channels, channel, setChannel, canChoose: channels.length > 1, codeLength };
 }
 
 export const CHANNEL_LABEL: Record<MemberOtpChannel, string> = { EMAIL: "E-mail", WHATSAPP: "WhatsApp" };

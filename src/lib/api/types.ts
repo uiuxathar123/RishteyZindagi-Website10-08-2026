@@ -58,6 +58,7 @@ export type MemberOtpChannel = "EMAIL" | "WHATSAPP";
 export interface OtpChannelsResponse {
   channels: MemberOtpChannel[];
   defaultChannel: MemberOtpChannel | null;
+  codeLength?: number;
 }
 
 /** B18: POST /auth/register. `otpRequired === false` means the platform skips the contact check: no code was sent and `ticket` can go straight to set-password. */

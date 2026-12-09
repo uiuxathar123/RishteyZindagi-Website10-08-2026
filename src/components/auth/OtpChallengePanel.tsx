@@ -9,11 +9,13 @@
  * whether the code is right.
  */
 import { Button } from "@/components/ui/Button";
-import { FieldLabel, Input } from "@/components/ui/Input";
+import { OtpCodeInput, type OtpCodeInputHandle } from "./OtpCodeInput";
+import { Mail, MessageCircle } from "lucide-react";
 import { isApiError } from "@/lib/api/errors";
 import type { MemberOtpChannel, OtpChallenge, OtpPurpose } from "@/lib/api/types";
 import { CHANNEL_LABEL, useOtpChannel } from "./OtpChannelPicker";
 import { DevOtpHelper } from "./DevOtpHelper";
+import { cn } from "@/lib/utils";
 import { FormAlert } from "./FormAlert";
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
@@ -119,8 +121,8 @@ export function OtpChallengePanel({
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const { channels } = useOtpChannel();
+  const inputRef = useRef<OtpCodeInputHandle>(null);
+  const { channels, codeLength } = useOtpChannel();
   const otherChannels = channels.filter((c) => c !== channel);
   const destination = destinationFor ? destinationFor(channel) : destinationProp;
 
@@ -132,13 +134,23 @@ export function OtpChallengePanel({
   const resendIn = useCountdown(times.resendAt);
   const expired = expiresIn === 0;
 
-  const digitsOk = useMemo(() => /^[0-9]{4,10}$/.test(code), [code]);
+  const digitsOk = useMemo(() => /^[0-9]{4,10}$/.test(code) && code.length === codeLength, [code, codeLength]);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  // When the code is the only thing to enter, finishing the last box submits it.
+  const autoSubmitted = useRef("");
+  useEffect(() => {
+    if (!children && digitsOk && !pending && autoSubmitted.current !== code) {
+      autoSubmitted.current = code;
+      void submit();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, digitsOk]);
+
+  async function submit(e?: FormEvent) {
+    e?.preventDefault();
     if (pending) return;
     if (!digitsOk) {
-      setError("Enter the verification code we sent you (digits only).");
+      setError(`Enter all ${codeLength} digits of the code.`);
       return;
     }
     setError(null);
@@ -175,51 +187,68 @@ export function OtpChallengePanel({
 
   return (
     <form onSubmit={submit} className="space-y-5" noValidate>
-      {onlyIfAccountExists ? (
-        <div className="space-y-1.5 text-sm text-rz-muted">
-          <p>
-            If an account exists for{" "}
-            {destination ? <span className="break-all font-semibold text-rz-navy">{destination}</span> : "this email"}, we have sent a
-            verification code to its registered {channelPhrase(channel)}. Enter it below.
-          </p>
-          <p className="text-xs">
-            No code after a few minutes? {channel === "EMAIL" ? "Check your Spam folder. " : ""}New to RishteyZindagi?{" "}
-            <a href="/signup" className="rz-focus font-semibold text-rz-maroon hover:underline">
-              Create your profile
-            </a>{" "}
-            first.
-          </p>
+      <div className="flex items-start gap-3 rounded-lg border border-rz-border bg-white p-4">
+        <span
+          className={cn(
+            "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
+            channel === "WHATSAPP" ? "bg-[#25D366]/15 text-[#128C4A]" : "bg-rz-info/10 text-rz-info"
+          )}
+          aria-hidden
+        >
+          {channel === "WHATSAPP" ? <MessageCircle className="h-5 w-5" /> : <Mail className="h-5 w-5" />}
+        </span>
+        <div className="min-w-0 text-sm leading-relaxed text-rz-muted">
+          {onlyIfAccountExists ? (
+            <p>
+              If an account exists for{" "}
+              {destination ? <span className="break-all font-semibold text-rz-navy">{destination}</span> : "this email"}, we have sent a
+              code to its registered {channelPhrase(channel)}.
+            </p>
+          ) : (
+            <p>
+              We sent a code to your {channelPhrase(channel)}
+              {destination ? (
+                <>
+                  {" "}
+                  <span className="break-all font-semibold text-rz-navy">{destination}</span>
+                </>
+              ) : null}
+              .
+            </p>
+          )}
+          {onlyIfAccountExists && (
+            <p className="mt-1 text-xs">
+              {channel === "EMAIL" ? "Nothing yet? Check Spam. " : ""}New here?{" "}
+              <a href="/signup" className="rz-focus font-semibold text-rz-maroon hover:underline">
+                Create your profile
+              </a>
+            </p>
+          )}
         </div>
-      ) : (
-        <p className="text-sm text-rz-muted">
-          We sent a verification code to your {channelPhrase(channel)}
-          {destination ? (
-            <>
-              {" "}
-              (<span className="break-all font-semibold text-rz-navy">{destination}</span>)
-            </>
-          ) : null}
-          . Enter it below.
-        </p>
-      )}
+      </div>
 
       <div>
-        <FieldLabel htmlFor={`${idPrefix}-code`}>Verification code</FieldLabel>
-        <Input
-          id={`${idPrefix}-code`}
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <label htmlFor={`${idPrefix}-code`} className="text-[12.5px] font-semibold text-rz-muted">
+            Enter the {codeLength}-digit code
+          </label>
+          <span id={`${idPrefix}-hint`} className={cn("text-xs tabular-nums", expired ? "font-semibold text-rz-danger" : "text-rz-muted")} aria-live="polite">
+            {expired ? "Code expired" : `Expires in ${mmss(expiresIn)}`}
+          </span>
+        </div>
+        <OtpCodeInput
           ref={inputRef}
+          length={codeLength}
           value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 10))}
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          placeholder="6-digit code"
-          aria-describedby={error ? `${idPrefix}-error` : `${idPrefix}-hint`}
-          aria-invalid={error ? true : undefined}
-          className="text-center font-mono text-xl tracking-[0.35em]"
+          onChange={(v) => {
+            setCode(v);
+            if (error) setError(null);
+          }}
+          idPrefix={idPrefix}
+          invalid={Boolean(error)}
+          describedBy={error ? `${idPrefix}-error` : `${idPrefix}-hint`}
+          disabled={pending}
         />
-        <p id={`${idPrefix}-hint`} className="mt-1.5 text-xs text-rz-muted" aria-live="polite">
-          {expired ? "This code has expired — request a new one." : `Code expires in ${mmss(expiresIn)}.`}
-        </p>
       </div>
 
       {children}
@@ -231,28 +260,36 @@ export function OtpChallengePanel({
         {pending ? "Please wait…" : submitLabel}
       </Button>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <button
-          type="button"
-          onClick={() => resend()}
-          disabled={resending || resendIn > 0}
-          className="rz-focus font-semibold text-rz-maroon disabled:cursor-not-allowed disabled:text-rz-muted"
-        >
-          {resending ? "Sending…" : resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
-        </button>
-        {otherChannels.map((c) => (
+      <div className="space-y-3 text-sm">
+        <p className="text-rz-muted">
+          Didn&apos;t get it?{" "}
           <button
-            key={c}
             type="button"
-            onClick={() => resend(c)}
+            onClick={() => resend()}
             disabled={resending || resendIn > 0}
-            className="rz-focus font-semibold text-rz-navy underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:text-rz-muted disabled:no-underline"
+            className="rz-focus font-semibold text-rz-maroon hover:underline disabled:cursor-not-allowed disabled:font-medium disabled:text-rz-muted disabled:no-underline"
           >
-            Get code on {CHANNEL_LABEL[c]} instead
+            {resending ? "Sending…" : resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
           </button>
-        ))}
+        </p>
+        {otherChannels.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {otherChannels.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => resend(c)}
+                disabled={resending || resendIn > 0}
+                className="rz-focus inline-flex items-center gap-1.5 rounded-full border border-rz-border bg-white px-3.5 py-1.5 text-[13px] font-semibold text-rz-navy hover:border-rz-navy/40 disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                {c === "WHATSAPP" ? <MessageCircle className="h-3.5 w-3.5 text-[#128C4A]" aria-hidden /> : <Mail className="h-3.5 w-3.5 text-rz-info" aria-hidden />}
+                Send it on {CHANNEL_LABEL[c]} instead
+              </button>
+            ))}
+          </div>
+        )}
         {onBack && (
-          <button type="button" onClick={onBack} className="rz-focus font-semibold text-rz-muted hover:text-rz-maroon">
+          <button type="button" onClick={onBack} className="rz-focus text-[13px] font-semibold text-rz-muted hover:text-rz-maroon">
             {backLabel ?? "Back"}
           </button>
         )}

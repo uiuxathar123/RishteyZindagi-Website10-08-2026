@@ -89,7 +89,7 @@ describe("member-chosen OTP channel", () => {
   it("[ch-list] lists E-mail and WhatsApp when both are configured; default = the admin's active one", async () => {
     await realDelivery("WHATSAPP");
     const body = (await (await get()).json()).data;
-    expect(body).toEqual({ channels: ["EMAIL", "WHATSAPP"], defaultChannel: "WHATSAPP" });
+    expect(body).toEqual({ channels: ["EMAIL", "WHATSAPP"], defaultChannel: "WHATSAPP", codeLength: 6 });
     expect(JSON.stringify(body)).not.toContain(PASS);
   });
 
