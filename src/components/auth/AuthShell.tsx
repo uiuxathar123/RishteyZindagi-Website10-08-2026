@@ -29,14 +29,14 @@ export function AuthShell({
     <div className="bg-rz-ivory">
       <div className="grid min-h-[calc(100vh-4rem)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         {/* Story panel */}
-        <aside className="relative overflow-hidden bg-rz-navy px-5 pb-8 pt-7 text-white sm:px-8 lg:px-12 lg:py-14">
+        <aside className="relative overflow-hidden bg-rz-navy px-5 py-4 text-white sm:px-8 lg:px-12 lg:py-14">
           <div className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(circle_at_1px_1px,#E1BE83_1px,transparent_0)] [background-size:22px_22px]" aria-hidden />
           <div className="relative flex h-full flex-col lg:ml-auto lg:max-w-[520px]">
-            <ThreadRings className="w-44 text-rz-gold-soft sm:w-52 lg:w-64" />
-            <h2 className="mt-5 max-w-md font-serif text-[1.65rem] font-semibold leading-tight sm:text-3xl lg:mt-10 lg:text-[2.6rem] lg:leading-[1.12]">
+            <ThreadRings className="w-32 text-rz-gold-soft sm:w-40 lg:w-64" />
+            <h2 className="mt-10 hidden max-w-md font-serif text-[2.6rem] font-semibold leading-[1.12] lg:block">
               {panelTitle}
             </h2>
-            <p className="mt-3 max-w-md text-[15px] leading-relaxed text-white/75 lg:mt-5 lg:text-base">{panelText}</p>
+            <p className="mt-5 hidden max-w-md text-base leading-relaxed text-white/75 lg:block">{panelText}</p>
 
             <ul className="mt-10 hidden max-w-md space-y-5 lg:block">
               <Assurance icon={<ShieldCheck className="h-5 w-5" />} title="Real, verified contacts">
@@ -60,7 +60,7 @@ export function AuthShell({
         </aside>
 
         {/* Form sheet */}
-        <section className="flex justify-center px-5 py-10 sm:px-8 lg:items-center lg:justify-start lg:px-16 lg:py-14 xl:px-24">
+        <section className="flex justify-center px-5 py-8 sm:px-8 lg:items-center lg:justify-start lg:px-16 lg:py-14 xl:px-24">
           <div className={wide ? "w-full max-w-[600px]" : "w-full max-w-[440px]"}>
             <h1 className="font-serif text-[2rem] font-semibold leading-tight text-rz-navy sm:text-[2.35rem]">{title}</h1>
             {subtitle && <p className="mt-2 text-[15px] leading-relaxed text-rz-muted">{subtitle}</p>}
