@@ -29,7 +29,7 @@ export function AuthShell({
     <div className="bg-rz-ivory">
       <div className="grid min-h-[calc(100vh-4rem)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         {/* Story panel */}
-        <aside className="relative overflow-hidden bg-rz-navy px-5 py-4 text-white sm:px-8 lg:px-12 lg:py-14">
+        <aside className="relative overflow-hidden bg-rz-maroon bg-gradient-to-br from-rz-maroon to-rz-maroon-dark px-5 py-4 text-white sm:px-8 lg:px-12 lg:py-14">
           <div className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(circle_at_1px_1px,#E1BE83_1px,transparent_0)] [background-size:22px_22px]" aria-hidden />
           <div className="relative flex h-full flex-col lg:ml-auto lg:max-w-[520px]">
             <ThreadRings className="w-32 text-rz-gold-soft sm:w-40 lg:w-64" />
@@ -62,7 +62,7 @@ export function AuthShell({
         {/* Form sheet */}
         <section className="flex justify-center px-5 py-8 sm:px-8 lg:items-center lg:justify-start lg:px-16 lg:py-14 xl:px-24">
           <div className={wide ? "w-full max-w-[600px]" : "w-full max-w-[440px]"}>
-            <h1 className="font-serif text-[2rem] font-semibold leading-tight text-rz-navy sm:text-[2.35rem]">{title}</h1>
+            <h1 className="font-serif text-[2rem] font-semibold leading-tight text-rz-maroon sm:text-[2.35rem]">{title}</h1>
             {subtitle && <p className="mt-2 text-[15px] leading-relaxed text-rz-muted">{subtitle}</p>}
             <div className="mt-8">{children}</div>
             {footer && <div className="mt-8 border-t border-rz-border pt-6 text-sm text-rz-muted">{footer}</div>}

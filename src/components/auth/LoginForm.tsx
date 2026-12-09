@@ -198,7 +198,7 @@ export function LoginForm() {
               onClick={() => setModeSafe(m)}
               className={cn(
                 "rz-focus flex flex-col items-center justify-center gap-1 rounded-lg px-1.5 py-2.5 text-[12.5px] font-semibold transition-colors sm:flex-row sm:gap-2 sm:text-sm",
-                active ? "bg-rz-navy text-white shadow-sm" : "text-rz-muted hover:bg-rz-cream hover:text-rz-navy"
+                active ? "bg-rz-maroon text-white shadow-sm" : "text-rz-muted hover:bg-rz-cream hover:text-rz-navy"
               )}
             >
               <Icon className={cn("h-4 w-4 shrink-0", active && m === "whatsapp" && "text-[#5BE38E]")} aria-hidden />
