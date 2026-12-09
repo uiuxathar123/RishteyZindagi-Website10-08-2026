@@ -97,7 +97,7 @@ describe("e-mail change", () => {
 });
 
 describe("mobile change", () => {
-  it("[cc-mobile] code goes over SMS to the new number; account updated and marked verified; taken number refused", async () => {
+  it("[cc-mobile] code goes over WhatsApp (when available) to the new number; account updated and marked verified; taken number refused", async () => {
     const m = await createVerifiedMember("cc-mob");
     const other = await createVerifiedMember("cc-mob2");
     const [otherRow] = await db.select().from(users).where(eq(users.id, other.userId));
@@ -107,7 +107,7 @@ describe("mobile change", () => {
 
     const r = await request(m.sessionToken, { type: "MOBILE", newValue: "9876500001", countryCode: "+91", password: PW });
     expect(r.status).toBe(200);
-    expect((await r.json()).data.channel).toBe("SMS");
+    expect((await r.json()).data.channel).toBe("WHATSAPP");
     const code = getDevOtpCode("+919876500001", "CONTACT_CHANGE")!;
     expect(code).toMatch(/^\d{6}$/);
     await sleep(50);

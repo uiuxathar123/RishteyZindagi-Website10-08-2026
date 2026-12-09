@@ -145,29 +145,44 @@ export async function verifyDeviceHandler(req: NextRequest) {
   return ok(result, "Logged in.");
 }
 
-const requestLoginOtpSchema = z.object({
-  email: z.string().trim().toLowerCase().email("A valid email is required"),
-  channel: otpChannelSchema,
-});
+const indianMobileSchema = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/[\s\-()]/g, ""))
+  .pipe(z.string().regex(/^(?:\+?91)?[6-9][0-9]{9}$/, "Enter your 10-digit Indian mobile number"));
+
+// Log in with a code: by registered e-mail OR by registered (verified) mobile number.
+const requestLoginOtpSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email("A valid email is required").optional(),
+    mobileNumber: indianMobileSchema.optional(),
+    channel: otpChannelSchema,
+  })
+  .refine((v) => Boolean(v.email) !== Boolean(v.mobileNumber), { message: "Enter your email address or your mobile number.", path: ["email"] });
 
 export async function requestLoginOtpHandler(req: NextRequest) {
   const meta = requestMeta(req);
   checkRateLimit(`request-login-otp:${ipKey(meta)}`, 10, 60_000);
   const body = await parseJsonBody(req, requestLoginOtpSchema);
-  const result = await authService.requestLoginOtp(body.email, meta, body.channel);
+  const result = body.mobileNumber
+    ? await authService.requestLoginOtpByMobile(body.mobileNumber, meta, body.channel)
+    : await authService.requestLoginOtp(body.email as string, meta, body.channel);
   return ok(result, "If that account exists, a verification code has been sent.");
 }
 
-const verifyLoginOtpSchema = z.object({
-  email: z.string().trim().toLowerCase().email("A valid email is required"),
-  code: z.string().trim().min(1),
-});
+const verifyLoginOtpSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email("A valid email is required").optional(),
+    mobileNumber: indianMobileSchema.optional(),
+    code: z.string().trim().min(1),
+  })
+  .refine((v) => Boolean(v.email) !== Boolean(v.mobileNumber), { message: "Enter your email address or your mobile number.", path: ["email"] });
 
 export async function verifyLoginOtpHandler(req: NextRequest) {
   const meta = requestMeta(req);
   checkRateLimit(`verify-login-otp:${ipKey(meta)}`, 20, 60_000);
   const body = await parseJsonBody(req, verifyLoginOtpSchema);
-  const result = await authService.verifyLoginOtp(body, meta);
+  const result = await authService.verifyLoginOtp({ email: body.email ?? (body.mobileNumber as string), code: body.code }, meta);
   return ok(result, "Logged in.");
 }
 

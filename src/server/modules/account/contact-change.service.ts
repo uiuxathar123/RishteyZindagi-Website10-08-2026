@@ -14,7 +14,8 @@
 import { and, eq, isNull, ne } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { deviceSessions, users } from "@/server/db/schema";
-import { AuthenticationError, AuthorizationError, ConflictError, ValidationError } from "@/server/lib/errors";
+import { AuthenticationError, AuthorizationError, ConflictError, ServiceUnavailableError, ValidationError } from "@/server/lib/errors";
+import { toIndianMobile } from "@/server/modules/otp/providers/destination";
 import { verifyPassword } from "@/server/lib/password";
 import { isMailerConfigured, sendMail } from "@/server/lib/mailer";
 import { logError } from "@/server/lib/logger";
@@ -79,7 +80,8 @@ export async function requestContactChange(ctx: AuthContext, input: ContactChang
     userId,
     metadata: { userId, type: input.type, newValue: n.value, countryCode: n.countryCode },
     meta,
-    channel: input.type === "EMAIL" ? "EMAIL" : "SMS",
+    channel: input.type === "EMAIL" ? "EMAIL" : await mobileChannel(),
+    strictChannel: true,
   });
   await record({ actorType: "USER", actorId: userId, action: "account.contact_change_requested", entityType: "user", entityId: userId, ipAddress: meta.ipAddress, userAgent: meta.userAgent, metadata: { type: input.type } });
   return { type: input.type, sentTo: input.type === "EMAIL" ? maskEmail(n.value) : maskMobile(n.value), channel: sent.channel, expiresInSeconds: sent.expiresInSeconds, resendAvailableAt: sent.resendAvailableAt };
@@ -159,4 +161,66 @@ export async function confirmContactChange(ctx: AuthContext, input: ContactChang
     }
   }
   return { type: input.type, otherSessionsRevoked: revoked };
+}
+
+/** Mobile codes go on WhatsApp when it is set up, otherwise SMS (Fast2SMS). */
+async function mobileChannel(): Promise<"WHATSAPP" | "SMS"> {
+  const { channels } = await otpService.getMemberOtpChannels();
+  return channels.includes("WHATSAPP") ? "WHATSAPP" : "SMS";
+}
+
+// ---------------------------------------------------------------------------
+// Verify the CURRENT mobile number (members who registered before mobile verification, or by e-mail)
+// ---------------------------------------------------------------------------
+
+const MOBILE_VERIFY = "MOBILE_VERIFY";
+
+/** Step 1: send a WhatsApp code to the member's own registered mobile. No password needed: nothing changes until the code is confirmed, and the code only proves the number already on the account. */
+export async function requestMobileVerification(ctx: AuthContext, meta: Meta) {
+  const userId = requireMember(ctx);
+  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (!user) throw new AuthenticationError("Invalid or expired session.");
+  if (user.mobileVerifiedAt) throw new ValidationError("Your mobile number is already verified.");
+  const mobile = toIndianMobile(`${user.countryCode}${user.mobileNumber}`);
+  if (!mobile) throw new ValidationError("Mobile verification is available for Indian (+91) numbers only.");
+  if ((await mobileChannel()) !== "WHATSAPP") throw new ServiceUnavailableError("Mobile verification is not available right now. Please try again later.");
+
+  const sent = await otpService.requestOtp({
+    identifier: `+91${mobile}`,
+    purpose: "CONTACT_CHANGE",
+    userId,
+    metadata: { userId, type: MOBILE_VERIFY, newValue: mobile },
+    meta,
+    channel: "WHATSAPP",
+    strictChannel: true,
+  });
+  await record({ actorType: "USER", actorId: userId, action: "account.mobile_verification_requested", entityType: "user", entityId: userId, ipAddress: meta.ipAddress, userAgent: meta.userAgent });
+  return { sentTo: `+91 ${maskMobile(mobile)}`, channel: sent.channel, expiresInSeconds: sent.expiresInSeconds, resendAvailableAt: sent.resendAvailableAt };
+}
+
+/** Step 2: the code from WhatsApp → the registered mobile number is marked verified. */
+export async function confirmMobileVerification(ctx: AuthContext, code: string, meta: Meta) {
+  const userId = requireMember(ctx);
+  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (!user) throw new AuthenticationError("Invalid or expired session.");
+  if (user.mobileVerifiedAt) return { mobileVerified: true };
+  const mobile = toIndianMobile(`${user.countryCode}${user.mobileNumber}`);
+  if (!mobile) throw new ValidationError("Mobile verification is available for Indian (+91) numbers only.");
+
+  let verified: Awaited<ReturnType<typeof otpService.verifyOtpDirect>>;
+  try {
+    verified = await otpService.verifyOtpDirect(`+91${mobile}`, "CONTACT_CHANGE", code);
+  } catch (e) {
+    // 403 not 401: a wrong code must not sign the member out in the BFF.
+    if (e instanceof AuthenticationError) throw new AuthorizationError("Invalid or expired code.");
+    throw e;
+  }
+  const m = verified.metadata as { userId?: string; type?: string; newValue?: string } | null;
+  if (verified.userId !== userId || m?.userId !== userId || m?.type !== MOBILE_VERIFY || m?.newValue !== mobile) {
+    throw new AuthorizationError("Invalid or expired code.");
+  }
+  const now = new Date();
+  await db.update(users).set({ mobileVerifiedAt: now, updatedAt: now }).where(eq(users.id, userId));
+  await record({ actorType: "USER", actorId: userId, action: "account.mobile_verified", entityType: "user", entityId: userId, ipAddress: meta.ipAddress, userAgent: meta.userAgent, metadata: { mobile: maskMobile(mobile) } });
+  return { mobileVerified: true };
 }

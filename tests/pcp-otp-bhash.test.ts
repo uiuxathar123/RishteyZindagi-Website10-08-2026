@@ -21,7 +21,7 @@ vi.hoisted(() => {
 import http from "node:http";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { otpConfigs } from "@/server/db/schema";
+import { otpConfigs, users } from "@/server/db/schema";
 import { __resetRateLimitsForTests } from "@/server/middleware/rate-limit";
 import { __resetMailerForTests } from "@/server/lib/mailer";
 import { resetTransactionalTables, resetAdminUsers, resetOtpConfigForTests } from "./helpers/reset-db";
@@ -36,6 +36,9 @@ import { POST as resendOtp } from "@/app/api/v1/auth/resend-otp/route";
 import { POST as requestLoginOtp } from "@/app/api/v1/auth/request-login-otp/route";
 import { POST as verifyLoginOtp } from "@/app/api/v1/auth/verify-login-otp/route";
 import { POST as forgotPassword } from "@/app/api/v1/auth/forgot-password/route";
+import { POST as setPassword } from "@/app/api/v1/auth/set-password/route";
+import { POST as mobileVerifyRequest } from "@/app/api/v1/users/me/mobile-verification/request/route";
+import { POST as mobileVerifyConfirm } from "@/app/api/v1/users/me/mobile-verification/confirm/route";
 
 const PASS = "bhash-secret-pass-987";
 const calls: URLSearchParams[] = [];
@@ -120,6 +123,7 @@ describe("member-chosen OTP channel", () => {
 
   it("[ch-login-switch] login code on WhatsApp, then 'get it by e-mail instead' → the e-mailed code logs in", async () => {
     const member = await createVerifiedMember("bh-login");
+    await db.update(users).set({ mobileVerifiedAt: new Date() }).where(eq(users.id, member.userId)); // login codes only go to a verified mobile
     await realDelivery("EMAIL");
     const r1 = await requestLoginOtp(req("http://localhost/api/v1/auth/request-login-otp", { email: member.email, channel: "WHATSAPP" }));
     expect((await r1.json()).data.channel).toBe("WHATSAPP");
@@ -162,5 +166,90 @@ describe("member-chosen OTP channel", () => {
     await realDelivery("EMAIL");
     const res = await register(req("http://localhost/api/v1/auth/register", { ...newSignup(), channel: "SMS" }));
     expect(res.status).toBe(400);
+  });
+});
+
+const memberRow = async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0];
+
+describe("verified mobile: WhatsApp login codes, mobile-number login, verifying an existing member's mobile", () => {
+  it("[mv-unverified-falls-back] a member whose mobile is NOT verified asks for a WhatsApp login code → it is e-mailed, and the reply says so", async () => {
+    const member = await createVerifiedMember("mv-unv");
+    await realDelivery("EMAIL");
+    const out = await (await requestLoginOtp(req("http://localhost/api/v1/auth/request-login-otp", { email: member.email, channel: "WHATSAPP" }))).json();
+    expect(out.data.channel).toBe("EMAIL");
+    expect(calls).toHaveLength(0);
+    expect(smtp.mails).toHaveLength(1);
+  });
+
+  it("[mv-verify-flow] a signed-in member verifies the registered mobile with a WhatsApp code; wrong code 403 keeps it unverified", async () => {
+    const member = await createVerifiedMember("mv-flow");
+    await realDelivery("EMAIL");
+    expect((await memberRow(member.userId)).mobileVerifiedAt).toBeNull();
+    const r1 = await mobileVerifyRequest(req("http://localhost/api/v1/users/me/mobile-verification/request", {}, { token: member.sessionToken }));
+    expect(r1.status).toBe(200);
+    const body = (await r1.json()).data;
+    expect(body.channel).toBe("WHATSAPP");
+    expect(body.sentTo).toMatch(/^\+91 \*+\d{3}$/);
+    expect(calls).toHaveLength(1);
+    const bad = await mobileVerifyConfirm(req("http://localhost/api/v1/users/me/mobile-verification/confirm", { code: "000000" }, { token: member.sessionToken }));
+    expect(bad.status).toBe(403);
+    expect((await memberRow(member.userId)).mobileVerifiedAt).toBeNull();
+    const ok = await mobileVerifyConfirm(req("http://localhost/api/v1/users/me/mobile-verification/confirm", { code: calls[0].get("Params") }, { token: member.sessionToken }));
+    expect(ok.status).toBe(200);
+    expect((await memberRow(member.userId)).mobileVerifiedAt).not.toBeNull();
+  });
+
+  it("[mv-strict] if WhatsApp refuses, mobile verification does NOT fall back to e-mail (503) and nothing is verified", async () => {
+    const member = await createVerifiedMember("mv-strict");
+    await realDelivery("EMAIL");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    reply = "Invalid";
+    const r = await mobileVerifyRequest(req("http://localhost/api/v1/users/me/mobile-verification/request", {}, { token: member.sessionToken }));
+    expect(r.status).toBe(503);
+    expect(smtp.mails).toHaveLength(0);
+  });
+
+  it("[mv-mobile-login] log in with the verified mobile number: code on WhatsApp, verify with mobileNumber", async () => {
+    const member = await createVerifiedMember("mv-login");
+    await db.update(users).set({ mobileVerifiedAt: new Date() }).where(eq(users.id, member.userId));
+    const mobile = (await memberRow(member.userId)).mobileNumber;
+    await realDelivery("EMAIL");
+    const r = await requestLoginOtp(req("http://localhost/api/v1/auth/request-login-otp", { mobileNumber: mobile }));
+    expect(r.status).toBe(200);
+    expect((await r.json()).data.channel).toBe("WHATSAPP");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].get("phone")).toBe(mobile);
+    const bad = await verifyLoginOtp(req("http://localhost/api/v1/auth/verify-login-otp", { mobileNumber: mobile, code: "000000" }));
+    expect(bad.status).toBe(401);
+    const ok = await verifyLoginOtp(req("http://localhost/api/v1/auth/verify-login-otp", { mobileNumber: `+91${mobile}`, code: calls[0].get("Params") }, { deviceId: member.deviceId }));
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).data.user.id).toBe(member.userId);
+  });
+
+  it("[mv-mobile-login-unverified] an unverified or unknown mobile gets the same reply and nothing is sent", async () => {
+    const member = await createVerifiedMember("mv-unv-login");
+    const mobile = (await memberRow(member.userId)).mobileNumber;
+    await realDelivery("EMAIL");
+    const a = await (await requestLoginOtp(req("http://localhost/api/v1/auth/request-login-otp", { mobileNumber: mobile }))).json();
+    const b = await (await requestLoginOtp(req("http://localhost/api/v1/auth/request-login-otp", { mobileNumber: "6999999999" }))).json();
+    expect(a.data.channel).toBe("WHATSAPP");
+    expect(b.data.channel).toBe("WHATSAPP");
+    expect(calls).toHaveLength(0);
+    expect(smtp.mails).toHaveLength(0);
+    const both = await requestLoginOtp(req("http://localhost/api/v1/auth/request-login-otp", { email: member.email, mobileNumber: mobile }));
+    expect(both.status).toBe(400);
+  });
+
+  it("[mv-signup-fallback-proves-email] a WhatsApp sign-up whose code fell back to e-mail verifies the e-mail, not the mobile", async () => {
+    await realDelivery("EMAIL");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    reply = "Invalid";
+    const s = newSignup("WHATSAPP");
+    const out = await (await register(req("http://localhost/api/v1/auth/register", s))).json();
+    expect(out.data.channel).toBe("EMAIL");
+    const t = await (await verify(out.data.identifier, codeFromMail(smtp.mails[0].text))).json();
+    const created = await (await setPassword(req("http://localhost/api/v1/auth/set-password", { identifier: out.data.identifier, ticket: t.data.ticket, password: "correcthorsebattery" }))).json();
+    expect(created.data.user.emailVerified).toBe(true);
+    expect(created.data.user.mobileVerified).toBe(false);
   });
 });

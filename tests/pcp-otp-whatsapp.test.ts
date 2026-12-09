@@ -20,7 +20,7 @@ vi.hoisted(() => {
 import http from "node:http";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { otpConfigs, otps } from "@/server/db/schema";
+import { otpConfigs, otps, users } from "@/server/db/schema";
 import { __resetRateLimitsForTests } from "@/server/middleware/rate-limit";
 import { __resetMailerForTests } from "@/server/lib/mailer";
 import { resetTransactionalTables, resetAdminUsers, resetOtpConfigForTests } from "./helpers/reset-db";
@@ -108,6 +108,7 @@ describe("META_WHATSAPP OTP provider", () => {
 
   it("[wa-login] login OTP requested by e-mail goes to the member's WhatsApp", async () => {
     const member = await createVerifiedMember("wa-login");
+    await db.update(users).set({ mobileVerifiedAt: new Date() }).where(eq(users.id, member.userId)); // login codes only go to a verified mobile
     await useWhatsApp();
     const res = await requestLoginOtp(req("http://localhost/api/v1/auth/request-login-otp", { email: member.email }));
     expect(res.status).toBe(200);

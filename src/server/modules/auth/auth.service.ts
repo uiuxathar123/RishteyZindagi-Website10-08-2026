@@ -24,6 +24,7 @@
  *    (success/failure + method + failureReason) and, on anything that
  *    changes auth state, an audit_logs entry via the audit service.
  */
+import { toIndianMobile } from "@/server/modules/otp/providers/destination";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { deviceSessions, loginAttempts } from "@/server/db/schema";
@@ -239,7 +240,8 @@ export async function setPassword(input: SetPasswordInput, meta: RequestMeta): P
   }
 
   const passwordHash = await hashPassword(input.password);
-  const identifierWasEmail = input.identifier === pending.email;
+  // The contact that actually received the code is the one proven (WhatsApp can fall back to e-mail).
+  const identifierWasEmail = consumed.channel === "EMAIL";
   const created = await usersRepo.create({
     name: pending.name,
     email: pending.email,
@@ -477,15 +479,49 @@ export async function requestLoginOtp(email: string, meta: RequestMeta, requeste
   };
 }
 
+/**
+ * Log in with a one-time code sent to a registered **mobile number** (Indian, 10 digits). Only a number the member has
+ * VERIFIED can be used — an unverified number could be a typo belonging to someone else. Same non-enumerating reply
+ * as requestLoginOtp whether or not the number belongs to an eligible account. The code goes on WhatsApp by default
+ * (or by e-mail when the member picks that).
+ */
+export async function requestLoginOtpByMobile(mobileRaw: string, meta: RequestMeta, requestedChannel?: otpService.MemberOtpChannel): Promise<otpService.RequestOtpResult> {
+  const defaults = await otpService.getPublicOtpDefaults();
+  const chosen = await otpService.resolveMemberChannel(requestedChannel ?? "WHATSAPP");
+  const mobile = toIndianMobile(mobileRaw);
+  const user = mobile ? await usersRepo.findByMobile(mobile) : undefined;
+
+  if (mobile && user && user.status === "ACTIVE" && user.mobileVerifiedAt) {
+    return otpService.requestOtp({ identifier: mobileLoginIdentifier(mobile), purpose: "LOGIN", userId: user.id, meta, channel: chosen });
+  }
+  return {
+    channel: chosen ?? defaults.channel,
+    expiresInSeconds: defaults.expiresInSeconds,
+    resendAvailableAt: new Date(Date.now() + defaults.resendCooldownSeconds * 1000).toISOString(),
+  };
+}
+
+/** OTP identifier for a mobile-number login: "+91" + 10 digits (resend-otp uses the same string). */
+export function mobileLoginIdentifier(mobile10: string): string {
+  return `+91${mobile10}`;
+}
+
 export interface VerifyLoginOtpInput {
+  /** The e-mail the code was requested for, or "+91XXXXXXXXXX" for a mobile-number login. */
   email: string;
   code: string;
+}
+
+function mobileOrEmail(v: string): string {
+  if (v.includes("@")) return v;
+  const m = toIndianMobile(v);
+  return m ? mobileLoginIdentifier(m) : v;
 }
 
 export async function verifyLoginOtp(input: VerifyLoginOtpInput, meta: RequestMeta): Promise<LoginResult> {
   let result: Awaited<ReturnType<typeof otpService.verifyOtpDirect>>;
   try {
-    result = await otpService.verifyOtpDirect(input.email, "LOGIN", input.code);
+    result = await otpService.verifyOtpDirect(mobileOrEmail(input.email), "LOGIN", input.code);
   } catch (err) {
     await recordLoginAttempt({ identifier: input.email, success: false, method: "OTP", failureReason: "INVALID_OTP", meta });
     throw err;

@@ -18,6 +18,11 @@ type Mode = "password" | "otp";
 type Verify = { kind: "device" | "login"; challenge: OtpChallenge } | null;
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
+/** 10-digit Indian mobile, optionally typed with +91 / 91 / spaces. Returns the 10 digits. */
+function indianMobile(v: string): string | null {
+  const m = /^(?:\+?91)?([6-9]\d{9})$/.exec(v.replace(/[\s\-()]/g, ""));
+  return m ? m[1] : null;
+}
 
 /**
  * Sign in with email + password, or with an emailed one-time code. The
@@ -61,7 +66,10 @@ export function LoginForm() {
     setError(null);
     const fe: typeof fieldErrors = {};
     const value = email.trim().toLowerCase();
-    if (!EMAIL_RE.test(value)) fe.email = "Enter the email address you registered with.";
+    // One-time-code login also accepts the registered (verified) mobile number.
+    const mobile = mode === "otp" && !value.includes("@") ? indianMobile(value) : null;
+    if (!mobile && !EMAIL_RE.test(value))
+      fe.email = mode === "otp" ? "Enter your registered email address or 10-digit mobile number." : "Enter the email address you registered with.";
     if (mode === "password" && !password) fe.password = "Enter your password.";
     setFieldErrors(fe);
     if (fe.email || fe.password) return;
@@ -77,10 +85,14 @@ export function LoginForm() {
           return;
         }
       } else {
-        const c = await api.post<Omit<OtpChallenge, "identifier">>("/auth/request-login-otp", { email: value, channel: otpChannel.channel });
-        setVerify({ kind: "login", challenge: { ...c, identifier: value } });
+        const c = await api.post<Omit<OtpChallenge, "identifier">>(
+          "/auth/request-login-otp",
+          mobile ? { mobileNumber: mobile, channel: otpChannel.channel } : { email: value, channel: otpChannel.channel }
+        );
+        // A mobile login is keyed on "+91XXXXXXXXXX" (resend and verify use the same string).
+        setVerify({ kind: "login", challenge: { ...c, identifier: mobile ? `+91${mobile}` : value } });
       }
-      setEmail(value);
+      setEmail(mobile ? `+91 ${mobile}` : value);
     } catch (err) {
       if (isApiError(err) && err.kind === "validation" && err.details.length) {
         const map: typeof fieldErrors = {};
@@ -124,7 +136,8 @@ export function LoginForm() {
             if (device) {
               await api.post("/auth/verify-device", { identifier: verify.challenge.identifier, code });
             } else {
-              await api.post("/auth/verify-login-otp", { email: verify.challenge.identifier, code });
+              const id = verify.challenge.identifier;
+              await api.post("/auth/verify-login-otp", id.includes("@") ? { email: id, code } : { mobileNumber: id, code });
             }
             enter();
             // keep the button disabled while the browser navigates
@@ -175,15 +188,15 @@ export function LoginForm() {
 
       <form className="space-y-5" onSubmit={submit} noValidate>
         <div>
-          <FieldLabel htmlFor="login-email">Email address</FieldLabel>
+          <FieldLabel htmlFor="login-email">{mode === "otp" ? "Email address or mobile number" : "Email address"}</FieldLabel>
           <Input
             id="login-email"
             name="email"
-            type="email"
+            type={mode === "otp" ? "text" : "email"}
             autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
+            placeholder={mode === "otp" ? "you@example.com or 98765 43210" : "you@example.com"}
             aria-invalid={fieldErrors.email ? true : undefined}
             aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
           />
@@ -221,7 +234,7 @@ export function LoginForm() {
               emailHint="Your registered email"
             />
             <p className="rounded-md bg-rz-peach/50 px-4 py-3 text-xs leading-relaxed text-rz-text">
-              We&apos;ll send a one-time verification code
+              Using your mobile number works once it is verified (Dashboard → Settings). We&apos;ll send a one-time verification code
               {otpChannel.channel === "WHATSAPP" ? " on WhatsApp to your registered mobile number" : otpChannel.channel === "EMAIL" ? " to your registered email" : " to your registered contact"} to
               log you in — no password needed.
             </p>

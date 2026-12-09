@@ -91,3 +91,19 @@ export async function confirmContactChangeHandler(req: NextRequest) {
   const body = await parseJsonBody(req, contactConfirmSchema);
   return ok(await contactChange.confirmContactChange(ctx, body, meta(req)), "Contact details updated.");
 }
+
+// Verify the member's CURRENT mobile number with a WhatsApp code.
+const mobileVerifyConfirmSchema = z.object({ code: z.string().trim().min(4).max(10) }).strict();
+
+export async function requestMobileVerificationHandler(req: NextRequest) {
+  const ctx = await authenticate(req);
+  checkRateLimit(`mobile-verify-request:${ctx.subject.id}`, 6, 60 * 60_000);
+  return ok(await contactChange.requestMobileVerification(ctx, meta(req)), "Verification code sent on WhatsApp.");
+}
+
+export async function confirmMobileVerificationHandler(req: NextRequest) {
+  const ctx = await authenticate(req);
+  checkRateLimit(`mobile-verify-confirm:${ctx.subject.id}`, 15, 60 * 60_000);
+  const body = await parseJsonBody(req, mobileVerifyConfirmSchema);
+  return ok(await contactChange.confirmMobileVerification(ctx, body.code, meta(req)), "Mobile number verified.");
+}

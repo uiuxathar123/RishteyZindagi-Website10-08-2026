@@ -30,6 +30,7 @@ import { formatDate, formatDateTime, humanize } from "@/lib/format";
 import type { MemberSessionRow, NotificationPreferences, PrivacySettings } from "@/lib/api/b18-types";
 import { Select } from "@/components/ui/Input";
 import { ChangeContactFlow } from "./ChangeContactFlow";
+import { VerifyMobileFlow } from "./VerifyMobileFlow";
 import { Ban, Bell, EyeOff, KeyRound, LogOut, ShieldAlert, Smartphone, Trash2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { ReactNode, useState } from "react";
@@ -73,6 +74,7 @@ function AccountSection() {
         <Row label="Mobile number">
           {user.countryCode} {user.mobileNumber}{" "}
           <Badge tone={user.mobileVerified ? "success" : "neutral"}>{user.mobileVerified ? "Verified" : "Not verified"}</Badge>
+          <VerifyMobileFlow />
           <div><ChangeContactFlow kind="MOBILE" /></div>
         </Row>
         <Row label="Account status">{humanize(user.status)}</Row>

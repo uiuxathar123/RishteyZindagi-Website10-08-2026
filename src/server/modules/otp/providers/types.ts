@@ -33,6 +33,8 @@ export interface OtpSendParams {
   /** Pending e-mail for a SIGNUP that has no users row yet (from the request metadata) — lets a
    * provider deliver/fall back to e-mail before the OTP row exists. Delivery address only. */
   contactEmail?: string;
+  /** The code must go over THIS channel only (it proves that contact) — no e-mail fallback. */
+  strictChannel?: boolean;
 }
 
 export interface OtpProvider {
@@ -42,6 +44,7 @@ export interface OtpProvider {
   isConfigured(): boolean;
   /** Attempts real delivery. Resolves on success, throws
    * ServiceUnavailableError (unconfigured) or a delivery-specific error
-   * otherwise. */
-  send(params: OtpSendParams): Promise<void>;
+   * otherwise. May resolve with the channel that actually carried the code when it differs
+   * (e.g. WhatsApp falling back to e-mail); void = this provider's own channel. */
+  send(params: OtpSendParams): Promise<OtpMethod | void>;
 }

@@ -39,11 +39,22 @@ export function toIndianMobile(raw: string | undefined | null): string | undefin
   return m ? m[1] : undefined;
 }
 
+/**
+ * Codes that sign someone IN (or reset a password) are only ever sent to a mobile number the member has VERIFIED —
+ * otherwise a mistyped number at sign-up would let a stranger log in. Sign-up and contact-change codes are the
+ * verification itself, so they go to the number being proven.
+ */
+const PROVING_PURPOSES: ReadonlySet<OtpPurpose> = new Set<OtpPurpose>(["SIGNUP", "CONTACT_CHANGE"]);
+function memberMobile(u: { countryCode: string; mobileNumber: string; mobileVerifiedAt: Date | null }, purpose: OtpPurpose): string | undefined {
+  if (!PROVING_PURPOSES.has(purpose) && !u.mobileVerifiedAt) return undefined;
+  return toIndianMobile(`${u.countryCode}${u.mobileNumber}`);
+}
+
 export async function resolveOtpDestination(identifier: string, purpose: OtpPurpose): Promise<OtpDestination> {
   const id = identifier.trim();
   if (EMAIL_RE.test(id)) {
     const [u] = await db.select().from(users).where(eq(users.email, id.toLowerCase())).limit(1);
-    if (u) return { email: id.toLowerCase(), mobile: toIndianMobile(`${u.countryCode}${u.mobileNumber}`) };
+    if (u) return { email: id.toLowerCase(), mobile: memberMobile(u, purpose) };
     // SIGNUP with an e-mail identifier: pending mobile lives in the OTP metadata.
     const meta = await latestMetadata(id, purpose);
     return { email: id.toLowerCase(), mobile: toIndianMobile(`${meta.countryCode ?? "+91"}${meta.mobileNumber ?? ""}`) };
@@ -51,7 +62,7 @@ export async function resolveOtpDestination(identifier: string, purpose: OtpPurp
   const mobile = toIndianMobile(id);
   if (mobile) {
     const [u] = await db.select().from(users).where(eq(users.mobileNumber, mobile)).limit(1);
-    if (u) return { mobile, email: u.email };
+    if (u) return { mobile: memberMobile(u, purpose), email: u.email };
     const meta = await latestMetadata(id, purpose);
     return { mobile, email: typeof meta.email === "string" ? meta.email : undefined };
   }

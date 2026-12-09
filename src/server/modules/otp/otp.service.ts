@@ -65,6 +65,8 @@ export interface RequestOtpInput {
   /** B19: deliver over this channel instead of the platform's active one. Used by the admin second factor, whose
    * identifier is an admin e-mail address that the SMS/WhatsApp providers cannot resolve. Absent = active channel. */
   channel?: OtpMethod;
+  /** Deliver over `channel` only, never a fallback — for codes that prove that very contact. */
+  strictChannel?: boolean;
 }
 
 export interface RequestOtpResult {
@@ -99,18 +101,22 @@ export async function requestOtp(input: RequestOtpInput): Promise<RequestOtpResu
   // or leave behind an OTP row nobody could ever have received.
   const channel = input.channel ?? config.activeMethod;
   const provider = getOtpProvider(channel, config.devMode);
-  await provider.send({
+  const delivered = await provider.send({
     to: input.identifier,
     code,
     purpose: input.purpose,
     expirySeconds: config.otpExpirySeconds,
     contactEmail: typeof input.metadata?.email === "string" ? input.metadata.email : undefined,
+    strictChannel: input.strictChannel,
   });
+
+  // The channel that really carried the code (WhatsApp may fall back to e-mail) — stored and reported honestly.
+  const usedChannel: OtpMethod = delivered ?? channel;
 
   await otpRepo.invalidateActive(input.identifier, input.purpose);
   await otpRepo.create({
     purpose: input.purpose,
-    channel,
+    channel: usedChannel,
     identifier: input.identifier,
     userId: input.userId,
     codeHash,
@@ -123,7 +129,7 @@ export async function requestOtp(input: RequestOtpInput): Promise<RequestOtpResu
   });
 
   return {
-    channel,
+    channel: usedChannel,
     expiresInSeconds: config.otpExpirySeconds,
     resendAvailableAt: new Date(now + config.resendCooldownSeconds * 1000).toISOString(),
   };
@@ -321,6 +327,8 @@ export async function verifyOtpDirect(identifier: string, purpose: OtpPurpose, c
 export interface ConsumedTicket {
   userId?: string | null;
   metadata: unknown;
+  /** Channel that carried the code behind this ticket (which contact it proves). */
+  channel: OtpMethod;
 }
 
 /** Redeems a verification ticket exactly once. Checks the ticket's hash,
@@ -338,7 +346,7 @@ export async function consumeTicket(identifier: string, purpose: OtpPurpose, tic
 
   const consumed = await otpRepo.consumeTicket(row.id, identifier, purpose, ticketHash);
   if (!consumed) throw genericError();
-  return { userId: row.userId, metadata: row.metadata };
+  return { userId: row.userId, metadata: row.metadata, channel: row.channel };
 }
 
 /**

@@ -1,5 +1,6 @@
 "use client";
 
+import { VerifyMobileBanner } from "./VerifyMobileFlow";
 import { Logo } from "@/components/layout/Header";
 import { useMyPrimaryPhoto } from "@/components/profile/useMyPrimaryPhoto";
 import { useSession } from "@/components/session/SessionProvider";
@@ -312,6 +313,7 @@ export function DashboardShell({
         )}
 
         <main id="main-content" className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
+          <VerifyMobileBanner />
           {children}
         </main>
       </div>

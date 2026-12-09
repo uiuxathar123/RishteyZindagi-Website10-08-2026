@@ -68,17 +68,17 @@ export class WhatsAppOtpProvider implements OtpProvider {
     return this.missingSettings().length === 0;
   }
 
-  async send(params: OtpSendParams): Promise<void> {
+  async send(params: OtpSendParams): Promise<"WHATSAPP" | "EMAIL"> {
     if (!this.isConfigured()) {
       throw new ServiceUnavailableError(`WhatsApp OTP delivery is not configured. Set ${this.missingSettings().join(", ")}.`);
     }
     const dest = await resolveOtpDestination(params.to, params.purpose);
-    if (dest.mobile && (await (isBhash() ? this.sendBhash(dest.mobile, params.code) : this.sendWhatsApp(`91${dest.mobile}`, params.code)))) return;
+    if (dest.mobile && (await (isBhash() ? this.sendBhash(dest.mobile, params.code) : this.sendWhatsApp(`91${dest.mobile}`, params.code)))) return "WHATSAPP";
 
     // Fallback to e-mail so a member without WhatsApp is never locked out.
-    if ((dest.email || params.contactEmail) && this.emailFallback.isConfigured()) {
+    if (!params.strictChannel && (dest.email || params.contactEmail) && this.emailFallback.isConfigured()) {
       await this.emailFallback.send(params);
-      return;
+      return "EMAIL";
     }
     throw new ServiceUnavailableError("The WhatsApp code could not be sent right now. Please try again shortly.");
   }

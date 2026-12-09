@@ -19,7 +19,7 @@ vi.hoisted(() => {
 
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { auditLogs, otpConfigs, otps } from "@/server/db/schema";
+import { auditLogs, otpConfigs, otps, users } from "@/server/db/schema";
 import { __resetRateLimitsForTests } from "@/server/middleware/rate-limit";
 import { __resetMailerForTests } from "@/server/lib/mailer";
 import { resetTransactionalTables, resetAdminUsers, resetOtpConfigForTests } from "./helpers/reset-db";
@@ -196,6 +196,7 @@ describe("FAST2SMS_SMS provider (Fast2SMS contract mock)", () => {
 
   it("[otp-sms-login-uses-member-mobile] login OTP requested by e-mail is texted to the member's own mobile", async () => {
     const member = await createVerifiedMember("otp-sms-login"); // while dev mode is on
+    await db.update(users).set({ mobileVerifiedAt: new Date() }).where(eq(users.id, member.userId)); // login codes only go to a verified mobile
     await realDelivery("SMS");
     const res = await requestLoginOtp(req("http://localhost/api/v1/auth/request-login-otp", { email: member.email }));
     expect(res.status).toBe(200);
