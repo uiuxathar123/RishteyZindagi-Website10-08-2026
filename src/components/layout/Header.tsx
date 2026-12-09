@@ -37,6 +37,8 @@ function NavDropdown({ link, pathname }: { link: NavLink; pathname: string }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const closeTimer = useRef<number | null>(null);
+  // A mouse that hovers and then clicks the arrow must not close the menu the hover just opened.
+  const openedByHover = useRef(false);
   const active = groupActive(pathname, link);
   const menuId = `nav-menu-${link.label.toLowerCase().replace(/\s+/g, "-")}`;
 
@@ -62,10 +64,18 @@ function NavDropdown({ link, pathname }: { link: NavLink; pathname: string }) {
 
   const enter = () => {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    if (!open) openedByHover.current = true;
     setOpen(true);
   };
   const leave = () => {
-    closeTimer.current = window.setTimeout(() => setOpen(false), 120);
+    openedByHover.current = false;
+    closeTimer.current = window.setTimeout(() => setOpen(false), 150);
+  };
+  const toggle = () => {
+    if (openedByHover.current) {
+      openedByHover.current = false;
+      setOpen(true);
+    } else setOpen((v) => !v);
   };
 
   return (
@@ -88,7 +98,7 @@ function NavDropdown({ link, pathname }: { link: NavLink; pathname: string }) {
           aria-label={`More pages under ${link.label}`}
           aria-expanded={open}
           aria-controls={menuId}
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggle}
           className={cn("rz-focus flex h-7 w-6 items-center justify-center rounded text-rz-muted hover:text-rz-maroon", active && "text-rz-maroon")}
         >
           <ChevronDown className={cn("h-4 w-4 transition-transform duration-150", open && "rotate-180")} aria-hidden />
