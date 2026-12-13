@@ -5,6 +5,8 @@ import { cn } from "@/lib/utils";
 import { UnauthorizedRedirect } from "@/components/session/SessionProvider";
 import { SiteStatusBanner } from "@/components/layout/SiteStatusBanner";
 import { SITE_URL } from "@/lib/site";
+import { RegisterServiceWorker } from "@/components/pwa/RegisterServiceWorker";
+import type { Viewport } from "next";
 
 
 /**
@@ -44,8 +46,13 @@ const playfairDisplay = localFont({
   ],
 });
 
+export const viewport: Viewport = {
+  themeColor: "#A51E3B",
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
+  appleWebApp: { capable: true, title: "RishteyZindagi", statusBarStyle: "default" },
   title: {
     default: "RishteyZindagi.com — Premium Indian & NRI Matrimonial Platform",
     template: "%s | RishteyZindagi.com",
@@ -90,6 +97,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="flex min-h-screen flex-col font-sans">
         <UnauthorizedRedirect />
         <SiteStatusBanner />
+        <RegisterServiceWorker />
         {children}
       </body>
     </html>
