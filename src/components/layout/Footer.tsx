@@ -17,6 +17,7 @@ const QUICK_LINKS = [
   { href: "/about", label: "About" },
   { href: "/faq", label: "FAQ" },
   { href: "/blog", label: "Blog" },
+  { href: "/app", label: "Android App" },
 ];
 
 // Column 3 — Matrimonial. Recommended Profiles and Partner Preferences

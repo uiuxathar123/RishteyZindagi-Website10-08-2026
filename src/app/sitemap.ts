@@ -15,6 +15,7 @@ const PUBLIC_PAGES: Array<{ path: string; priority: number; changeFrequency: Met
   { path: "/success-stories", priority: 0.7, changeFrequency: "weekly" },
   { path: "/blog", priority: 0.6, changeFrequency: "weekly" },
   { path: "/safety", priority: 0.6, changeFrequency: "monthly" },
+  { path: "/app", priority: 0.5, changeFrequency: "monthly" },
   { path: "/about", priority: 0.5, changeFrequency: "monthly" },
   { path: "/faq", priority: 0.5, changeFrequency: "monthly" },
   { path: "/contact", priority: 0.4, changeFrequency: "yearly" },
