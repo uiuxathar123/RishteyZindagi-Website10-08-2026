@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { Download, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
 import { JsonLd, breadcrumbLd } from "@/components/seo/JsonLd";
 import { Container, Section } from "@/components/ui/Container";
@@ -9,18 +11,25 @@ export const metadata: Metadata = {
   alternates: { canonical: "/app" },
 };
 
-// Re-read the published build details every few minutes, so a new upload shows here without a redeploy.
-export const revalidate = 300;
+// Always show the build that is on the server right now (the APK is replaced without a site redeploy).
+export const dynamic = "force-dynamic";
 
 type Latest = { versionCode: number; versionName: string; url: string; sizeMb?: number; notes?: string[]; publishedAt?: string };
 
+/** android-version.json sits next to the APK in the downloads folder that nginx serves at /downloads/. */
+const DOWNLOADS_DIR = process.env.APP_DOWNLOADS_DIR ?? "/home/rishtey/htdocs/rz-downloads";
+
 async function latest(): Promise<Latest | null> {
   try {
-    // Served by nginx straight from the downloads folder (not part of the app build).
-    const res = await fetch("https://rishteyzindagi.com/downloads/android-version.json", { next: { revalidate: 300 } });
-    return res.ok ? ((await res.json()) as Latest) : null;
+    const raw = await readFile(path.join(DOWNLOADS_DIR, "android-version.json"), "utf8");
+    return JSON.parse(raw) as Latest;
   } catch {
-    return null;
+    try {
+      const res = await fetch("https://rishteyzindagi.com/downloads/android-version.json", { cache: "no-store" });
+      return res.ok ? ((await res.json()) as Latest) : null;
+    } catch {
+      return null;
+    }
   }
 }
 
