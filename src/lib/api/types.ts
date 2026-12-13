@@ -303,6 +303,10 @@ export interface ChatSummary {
   lastMessageAt: string | null;
   counterpart: CounterpartRef;
   unreadCount: number;
+  /** Newest message preview (null for an empty chat). */
+  lastMessage?: { preview: string; mine: boolean } | null;
+  /** Either member blocked the other: no new messages. */
+  blocked?: boolean;
 }
 
 export interface MessageView {

@@ -84,6 +84,8 @@ export interface ChatSummaryRaw {
   chat: ChatRow;
   counterpartUserId: string | undefined;
   unreadCount: number;
+  /** Newest message in the chat (for the conversation list preview), if any. */
+  lastMessage?: { body: string; senderUserId: string } | null;
 }
 
 /**
@@ -111,12 +113,35 @@ export async function listMyChatSummaries(userId: string): Promise<ChatSummaryRa
 
   const counterpartMap = new Map(counterpartRows.map((r) => [r.chatId, r.userId]));
   const unreadMap = new Map(unreadRows.map((r) => [r.chatId, Number(r.cnt)]));
+  const lastMap = await latestMessagePerChat(chatIds);
 
   return chatRows.map((chat) => ({
     chat,
     counterpartUserId: counterpartMap.get(chat.id),
     unreadCount: unreadMap.get(chat.id) ?? 0,
+    lastMessage: lastMap.get(chat.id) ?? null,
   }));
+}
+
+/** Newest message of each chat in one query (DISTINCT ON, same `sent_at, id` order the thread uses). */
+async function latestMessagePerChat(chatIds: string[]): Promise<Map<string, { body: string; senderUserId: string }>> {
+  const map = new Map<string, { body: string; senderUserId: string }>();
+  if (chatIds.length === 0) return map;
+  const res = await db.execute(sql`
+    SELECT DISTINCT ON (chat_id) chat_id, body, sender_user_id
+    FROM messages
+    WHERE chat_id IN (${sql.join(chatIds.map((id) => sql`${id}::uuid`), sql`, `)})
+    ORDER BY chat_id, sent_at DESC, id DESC`);
+  for (const r of res.rows as Array<{ chat_id: string; body: string; sender_user_id: string }>) {
+    map.set(r.chat_id, { body: r.body, senderUserId: r.sender_user_id });
+  }
+  return map;
+}
+
+/** True when the message is still unread (used to decide whether an offline e-mail nudge is needed). */
+export async function isMessageUnread(messageId: string): Promise<boolean> {
+  const [row] = await db.select({ readAt: messages.readAt }).from(messages).where(eq(messages.id, messageId)).limit(1);
+  return Boolean(row) && row.readAt === null;
 }
 
 // --- Messages ------------------------------------------------------------

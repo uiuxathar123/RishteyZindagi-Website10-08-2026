@@ -25,6 +25,10 @@ export interface ChatView {
 
 export interface ChatSummaryView extends ChatView {
   unreadCount: number;
+  /** Short preview of the newest message (first 120 characters), or null when the chat is empty. */
+  lastMessage: { preview: string; mine: boolean } | null;
+  /** True when either member has blocked the other — no new messages can be sent. */
+  blocked: boolean;
 }
 
 export interface MessageView {
@@ -56,11 +60,14 @@ export async function toChatView(chat: ChatRow, counterpartUserId: string): Prom
   };
 }
 
-export async function toChatSummaryViews(rows: ChatSummaryRaw[]): Promise<ChatSummaryView[]> {
+export async function toChatSummaryViews(rows: ChatSummaryRaw[], viewerUserId: string): Promise<ChatSummaryView[]> {
   const counterpartIds = rows.map((r) => r.counterpartUserId).filter((id): id is string => !!id);
   const nameMap = await interactionsRepo.resolveDisplayNames(counterpartIds);
   const profileMap = await interactionsRepo.resolveProfileIds(counterpartIds);
-  return rows.map((r) => ({
+  const blockedFlags = await Promise.all(
+    rows.map((r) => (r.counterpartUserId ? interactionsRepo.isBlockedEitherDirection(viewerUserId, r.counterpartUserId) : Promise.resolve(false)))
+  );
+  return rows.map((r, i) => ({
     id: r.chat.id,
     matchId: r.chat.matchId,
     createdAt: r.chat.createdAt.toISOString(),
@@ -71,6 +78,10 @@ export async function toChatSummaryViews(rows: ChatSummaryRaw[]): Promise<ChatSu
       profileId: r.counterpartUserId ? profileMap.get(r.counterpartUserId) ?? null : null,
     },
     unreadCount: r.unreadCount,
+    lastMessage: r.lastMessage
+      ? { preview: r.lastMessage.body.replace(/\s+/g, " ").trim().slice(0, 120), mine: r.lastMessage.senderUserId === viewerUserId }
+      : null,
+    blocked: blockedFlags[i],
   }));
 }
 

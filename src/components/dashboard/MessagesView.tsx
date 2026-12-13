@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Loader2, MessageCircle, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CheckCheck, Crown, Flag, Loader2, MessageCircle, MoreVertical, Send, ShieldAlert, ShieldOff, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,12 +11,13 @@ import { useProfileSummaries, type Summary } from "@/components/profile/useProfi
 import { ApiErrorView } from "@/components/ui/AsyncView";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import { EmptyState } from "@/components/ui/States";
 import { api } from "@/lib/api/client";
 import { useAsync } from "@/lib/api/hooks";
 import { ApiError, isApiError } from "@/lib/api/errors";
-import { formatDateTime, timeAgo } from "@/lib/format";
+import { timeAgo } from "@/lib/format";
+import { chatSafetyFlags, hasAnyFlag, type ChatSafetyFlags } from "@/lib/chat-safety";
+import { BlockPanel, ReportPanel } from "./member/SafetyPanels";
 import { cn } from "@/lib/utils";
 import type { ChatSummary, MatchView, MessageView, Page } from "@/lib/api/types";
 
@@ -68,14 +69,51 @@ function mergeMessages(prev: MessageView[], incoming: MessageView[]): MessageVie
   return [...byId.values()].sort((a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime());
 }
 
+const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
+const dayFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long" });
+const dayFmtYear = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric" });
+
+function dayKey(iso: string) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+function dayLabel(iso: string) {
+  const d = new Date(iso);
+  const today = new Date();
+  const yest = new Date();
+  yest.setDate(today.getDate() - 1);
+  if (dayKey(iso) === dayKey(today.toISOString())) return "Today";
+  if (dayKey(iso) === dayKey(yest.toISOString())) return "Yesterday";
+  return d.getFullYear() === today.getFullYear() ? dayFmt.format(d) : dayFmtYear.format(d);
+}
+
+/** Warning shown under a RECEIVED message that looks risky. Detection only; nothing is hidden. */
+function SafetyNote({ flags }: { flags: ChatSafetyFlags }) {
+  const text = flags.money
+    ? "Never send money, UPI or bank details to someone you met online — however genuine the reason sounds."
+    : flags.link
+      ? "Be careful with links from people you have just met. Don't enter passwords or payment details."
+      : "Contact details shared. Meet in a public place and tell your family before meeting.";
+  return (
+    <p className={cn("mt-1 flex max-w-[80%] items-start gap-1.5 text-[11.5px] leading-snug sm:max-w-[70%]", flags.money ? "text-rz-danger" : "text-rz-warning")}>
+      <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+      {text}
+    </p>
+  );
+}
+
+type Panel = null | "report" | "block";
+
 function Thread({
   chat,
   summary,
+  canSend,
   onBack,
   onChatsChanged,
 }: {
   chat: ChatSummary;
   summary?: Summary;
+  canSend: boolean;
   onBack: () => void;
   onChatsChanged: () => void;
 }) {
@@ -87,17 +125,45 @@ function Thread({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<ApiError | null>(null);
+  const [confirmRisky, setConfirmRisky] = useState<ChatSafetyFlags | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [blockedNow, setBlockedNow] = useState(false);
+  const [tipHidden, setTipHidden] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const alive = useRef(true);
   const markingRead = useRef(false);
+  const blocked = Boolean(chat.blocked) || blockedNow;
+  const tipKey = `rz_chat_tip_${chat.id}`;
 
   useEffect(() => {
     alive.current = true;
+    try {
+      setTipHidden(window.localStorage.getItem(tipKey) === "1");
+    } catch {
+      setTipHidden(false);
+    }
     return () => {
       alive.current = false;
     };
-  }, []);
+  }, [tipKey]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   const markRead = useCallback(async () => {
     if (markingRead.current) return;
@@ -140,7 +206,7 @@ function Thread({
   changedRef.current = onChatsChanged;
   usePolling(() => void fetchLatest(), live ? LIVE_POLL_MS : POLL_MS);
 
-  // B19: live delivery over Server-Sent Events (not a WebSocket). Falls back to polling whenever the stream is not open.
+  // Live delivery over Server-Sent Events. Falls back to polling whenever the stream is not open.
   useEffect(() => {
     if (!loaded || typeof EventSource === "undefined") return;
     const es = new EventSource(`/bff/chats/${chat.id}/stream`);
@@ -156,7 +222,6 @@ function Thread({
         /* a malformed event is ignored; the poll still catches up */
       }
     });
-    // The browser reconnects by itself after a clean close; a hard failure (401/429/network) leaves it CLOSED.
     es.onerror = () => {
       if (!alive.current) return;
       if (es.readyState === EventSource.CLOSED) setLive(false);
@@ -172,6 +237,14 @@ function Thread({
     const el = scroller.current;
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
+
+  // Grow the composer with its text, up to about five lines.
+  useEffect(() => {
+    const el = textarea.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [draft]);
 
   async function loadOlder() {
     setOlderPending(true);
@@ -194,10 +267,16 @@ function Thread({
     }
   }
 
-  async function handleSend(e: FormEvent) {
-    e.preventDefault();
+  async function send(force = false) {
     const text = draft.trim();
     if (!text || sending) return;
+    // Sharing a number / e-mail or talking about money: ask once before it goes.
+    const flags = chatSafetyFlags(text);
+    if (!force && (flags.contact || flags.money)) {
+      setConfirmRisky(flags);
+      return;
+    }
+    setConfirmRisky(null);
     setSending(true);
     setSendError(null);
     try {
@@ -207,6 +286,7 @@ function Thread({
       setMessages((prev) => mergeMessages(prev, [res.message]));
       setDraft(""); // cleared only after the server accepted it
       onChatsChanged();
+      textarea.current?.focus();
     } catch (err) {
       if (alive.current) setSendError(toError(err));
     } finally {
@@ -214,26 +294,88 @@ function Thread({
     }
   }
 
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    void send();
+  }
+
   const card = summary?.state === "ok" ? summary.card : undefined;
   const name = card?.displayName ?? chat.counterpart.name ?? "Member";
+  const firstName = name.split(" ")[0];
+  const remaining = MAX_LENGTH - draft.length;
+
+  // Build the list with day separators.
+  const rows: Array<{ type: "day"; key: string; label: string } | { type: "msg"; m: MessageView }> = [];
+  let lastDay = "";
+  for (const m of messages) {
+    const k = dayKey(m.sentAt);
+    if (k !== lastDay) {
+      rows.push({ type: "day", key: k, label: dayLabel(m.sentAt) });
+      lastDay = k;
+    }
+    rows.push({ type: "msg", m });
+  }
 
   return (
     <>
-      <div className="flex items-center gap-3 border-b border-rz-border px-4 py-3">
+      <div className="relative flex items-center gap-3 border-b border-rz-border px-4 py-3">
         <button type="button" aria-label="Back to conversations" onClick={onBack} className="rz-focus flex h-9 w-9 items-center justify-center rounded-full text-rz-navy lg:hidden">
           <ArrowLeft className="h-4 w-4" />
         </button>
         <Avatar src={card?.photoSrc} alt={name} size="sm" fallbackSrc={card ? cardAvatar(card) : undefined} />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-serif text-sm font-semibold text-rz-navy">{name}</p>
-          <p className="truncate text-xs text-rz-muted">{card ? locationLine(card) : " "}</p>
+          <p className="truncate font-serif text-[15px] font-semibold text-rz-navy">{name}</p>
+          <p className="truncate text-xs text-rz-muted">{card ? locationLine(card) : " "}</p>
         </div>
-        {chat.counterpart.profileId && (
-          <Link href={memberHref(chat.counterpart.profileId)} className="rz-focus shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold text-rz-maroon hover:bg-rz-maroon/5">
-            View profile
-          </Link>
-        )}
+        <div ref={menuRef} className="relative">
+          <button
+            type="button"
+            aria-label="Conversation options"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+            className="rz-focus flex h-9 w-9 items-center justify-center rounded-full text-rz-muted hover:bg-rz-cream hover:text-rz-navy"
+          >
+            <MoreVertical className="h-5 w-5" />
+          </button>
+          {menuOpen && (
+            <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-48 rounded-lg border border-rz-border bg-white p-1 shadow-card-sm">
+              {chat.counterpart.profileId && (
+                <Link role="menuitem" href={memberHref(chat.counterpart.profileId)} className="rz-focus flex items-center gap-2 rounded-md px-3 py-2 text-sm text-rz-text hover:bg-rz-cream">
+                  <UserRound className="h-4 w-4 text-rz-muted" aria-hidden /> View profile
+                </Link>
+              )}
+              <button role="menuitem" type="button" onClick={() => { setPanel("report"); setMenuOpen(false); }} className="rz-focus flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-rz-text hover:bg-rz-cream">
+                <Flag className="h-4 w-4 text-rz-muted" aria-hidden /> Report {firstName}
+              </button>
+              {!blocked && (
+                <button role="menuitem" type="button" onClick={() => { setPanel("block"); setMenuOpen(false); }} className="rz-focus flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-rz-danger hover:bg-rz-danger/5">
+                  <ShieldOff className="h-4 w-4" aria-hidden /> Block {firstName}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
+
+      {panel && (
+        <div className="max-h-[60%] overflow-y-auto border-b border-rz-border px-4 pb-4">
+          {panel === "report" ? (
+            <ReportPanel userId={chat.counterpart.userId} name={firstName} onClose={() => setPanel(null)} />
+          ) : (
+            <BlockPanel
+              userId={chat.counterpart.userId}
+              name={firstName}
+              onClose={() => setPanel(null)}
+              onBlocked={() => {
+                setPanel(null);
+                setBlockedNow(true);
+                onChatsChanged();
+              }}
+            />
+          )}
+        </div>
+      )}
 
       <div
         ref={scroller}
@@ -241,10 +383,35 @@ function Thread({
           const el = e.currentTarget;
           stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
-        className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
+        className="flex-1 overflow-y-auto bg-rz-ivory/60 px-4 py-4"
         aria-live="polite"
         aria-label={`Conversation with ${name}`}
       >
+        {!tipHidden && (
+          <div className="mx-auto mb-4 flex max-w-md items-start gap-2.5 rounded-lg border border-rz-gold/40 bg-[#FFF8EA] px-3.5 py-3 text-[12.5px] leading-relaxed text-rz-text">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rz-gold-rich" aria-hidden />
+            <p className="flex-1">
+              <strong>Stay safe:</strong> never send money or share bank / UPI details, and meet for the first time in a public place with family
+              informed. Something feels off? Use <em>Report</em> from the ⋮ menu.
+            </p>
+            <button
+              type="button"
+              aria-label="Hide safety tip"
+              className="rz-focus text-rz-muted hover:text-rz-navy"
+              onClick={() => {
+                setTipHidden(true);
+                try {
+                  window.localStorage.setItem(tipKey, "1");
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {!loaded ? (
           <div className="flex h-full items-center justify-center text-rz-muted" role="status" aria-label="Loading messages">
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -254,26 +421,55 @@ function Thread({
         ) : (
           <>
             {pages.loaded < pages.total && (
-              <div className="text-center">
+              <div className="mb-3 text-center">
                 <Button type="button" size="sm" variant="outline" disabled={olderPending} onClick={() => void loadOlder()}>
                   {olderPending ? "Loading…" : "Load earlier messages"}
                 </Button>
               </div>
             )}
-            {messages.length === 0 && <p className="py-10 text-center text-sm text-rz-muted">No messages yet. Say hello!</p>}
-            {messages.map((m) => (
-              <div key={m.id} className={cn("flex", m.mine ? "justify-end" : "justify-start")}>
-                <div className={cn("max-w-[80%] rounded-lg px-3.5 py-2.5 text-sm sm:max-w-[70%]", m.mine ? "rounded-br-sm bg-rz-maroon text-white" : "rounded-bl-sm bg-rz-cream text-rz-text")}>
-                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
-                  <p className={cn("mt-1 text-[10.5px]", m.mine ? "text-white/70" : "text-rz-muted")}>
-                    {formatDateTime(m.sentAt)}
-                    {m.mine && m.readAt ? " · Read" : ""}
-                  </p>
-                </div>
+            {messages.length === 0 && (
+              <div className="py-12 text-center">
+                <p className="font-serif text-lg font-semibold text-rz-navy">Say namaste to {firstName}</p>
+                <p className="mt-1 text-sm text-rz-muted">A warm, simple hello works best — ask about their family, work or interests.</p>
               </div>
-            ))}
+            )}
+            <div className="space-y-1.5">
+              {rows.map((r) => {
+                if (r.type === "day") {
+                  return (
+                    <div key={`d-${r.key}`} className="flex justify-center py-2">
+                      <span className="rounded-full bg-white px-3 py-1 text-[11.5px] font-medium text-rz-muted shadow-sm">{r.label}</span>
+                    </div>
+                  );
+                }
+                const m = r.m;
+                const flags = !m.mine ? chatSafetyFlags(m.body) : null;
+                return (
+                  <div key={m.id} className={cn("flex flex-col", m.mine ? "items-end" : "items-start")}>
+                    <div
+                      className={cn(
+                        "max-w-[80%] rounded-2xl px-3.5 py-2 text-[14.5px] leading-relaxed shadow-sm sm:max-w-[70%]",
+                        m.mine ? "rounded-br-md bg-rz-maroon text-white" : "rounded-bl-md bg-white text-rz-text"
+                      )}
+                    >
+                      <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                      <p className={cn("mt-0.5 flex items-center justify-end gap-1 text-[10.5px]", m.mine ? "text-white/75" : "text-rz-muted")}>
+                        <time dateTime={m.sentAt}>{timeFmt.format(new Date(m.sentAt))}</time>
+                        {m.mine &&
+                          (m.readAt ? (
+                            <CheckCheck className="h-3.5 w-3.5 text-rz-gold-soft" aria-label="Read" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5" aria-label="Sent" />
+                          ))}
+                      </p>
+                    </div>
+                    {flags && hasAnyFlag(flags) && <SafetyNote flags={flags} />}
+                  </div>
+                );
+              })}
+            </div>
             {loadError && (
-              <p role="alert" className="text-center text-xs text-rz-danger">
+              <p role="alert" className="mt-3 text-center text-xs text-rz-danger">
                 Couldn&apos;t refresh: {loadError.friendlyMessage}
               </p>
             )}
@@ -281,22 +477,87 @@ function Thread({
         )}
       </div>
 
-      <form onSubmit={handleSend} className="border-t border-rz-border p-3">
-        <div className="flex items-center gap-2">
-          <Input aria-label="Type a message" placeholder="Type a message…" value={draft} maxLength={MAX_LENGTH} onChange={(e) => setDraft(e.target.value)} className="h-11" disabled={sending} />
-          <Button type="submit" size="md" aria-label="Send message" disabled={!draft.trim() || sending}>
-            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" strokeWidth={2} />}
-          </Button>
+      {blocked ? (
+        <div className="border-t border-rz-border px-4 py-4 text-center text-sm text-rz-muted">
+          You can&apos;t send messages in this conversation. Earlier messages stay visible here.
         </div>
-        <ActionError error={sendError} className="mt-2 text-xs text-rz-danger" />
-        <p className="mt-2 text-[11px] text-rz-muted">Messages refresh automatically every few seconds (no live push yet).</p>
-      </form>
+      ) : !canSend ? (
+        <div className="border-t border-rz-border p-4">
+          <div className="flex flex-col items-start gap-3 rounded-lg border border-rz-gold/40 bg-[#FFF8EA] p-4 sm:flex-row sm:items-center">
+            <Crown className="h-6 w-6 shrink-0 text-rz-gold-rich" aria-hidden />
+            <div className="flex-1">
+              <p className="font-semibold text-rz-navy">Reply to {firstName} with a membership</p>
+              <p className="text-sm text-rz-muted">Reading messages is free. Sending messages needs an active membership.</p>
+            </div>
+            <Link href="/dashboard/membership" className="rz-focus inline-flex h-10 items-center rounded-full bg-rz-maroon px-5 text-sm font-semibold text-white hover:bg-rz-maroon-dark">
+              See plans
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="border-t border-rz-border bg-white p-3">
+          {confirmRisky && (
+            <div role="alertdialog" aria-label="Check before sending" className="mb-3 rounded-lg border border-rz-warning/40 bg-rz-warning/5 p-3 text-sm">
+              <p className="font-semibold text-rz-navy">
+                {confirmRisky.money ? "Your message mentions money or payment details" : "You're sharing your contact details"}
+              </p>
+              <p className="mt-0.5 text-rz-muted">
+                {confirmRisky.money
+                  ? "Genuine matches never ask for money. Please don't send or request payments here."
+                  : "Share your number or e-mail only once you trust this person."}
+              </p>
+              <div className="mt-2.5 flex gap-2">
+                <Button type="button" size="sm" onClick={() => void send(true)}>
+                  Send anyway
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setConfirmRisky(null); textarea.current?.focus(); }}>
+                  Edit message
+                </Button>
+              </div>
+            </div>
+          )}
+          <div className="flex items-end gap-2">
+            <label htmlFor="chat-composer" className="sr-only">
+              Message {firstName}
+            </label>
+            <textarea
+              id="chat-composer"
+              ref={textarea}
+              rows={1}
+              placeholder={`Message ${firstName}…`}
+              value={draft}
+              maxLength={MAX_LENGTH}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (confirmRisky) setConfirmRisky(null);
+              }}
+              onKeyDown={(e) => {
+                // Enter sends; Shift+Enter adds a new line. (IME composition is left alone.)
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+              disabled={sending}
+              className="rz-focus max-h-[132px] min-h-[44px] flex-1 resize-none rounded-2xl border border-rz-border bg-rz-ivory px-4 py-2.5 text-[15px] leading-snug text-rz-text placeholder:text-rz-muted/70 focus-visible:border-rz-maroon"
+            />
+            <Button type="submit" size="md" aria-label="Send message" disabled={!draft.trim() || sending} className="!h-11 !w-11 !rounded-full !p-0">
+              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" strokeWidth={2} />}
+            </Button>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[11px] text-rz-muted">
+            <span className="hidden sm:inline">Enter to send · Shift + Enter for a new line</span>
+            {remaining <= 200 && <span className={cn("ml-auto tabular-nums", remaining <= 20 && "text-rz-danger")}>{remaining} left</span>}
+          </div>
+          <ActionError error={sendError} className="mt-1 text-xs text-rz-danger" />
+        </form>
+      )}
     </>
   );
 }
 
 export function MessagesView() {
-  const chatsQ = useAsync((signal) => api.get<{ chats: ChatSummary[] }>("/chats", { signal }), []);
+  const chatsQ = useAsync((signal) => api.get<{ chats: ChatSummary[]; canSend?: boolean }>("/chats", { signal }), []);
   const matchesQ = useAsync((signal) => api.get<{ matches: MatchView[] }>("/interactions/matches", { signal }), []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -404,7 +665,12 @@ export function MessagesView() {
                           </span>
                         )}
                       </span>
-                      <span className="mt-0.5 block truncate text-xs text-rz-muted">{c.lastMessageAt ? `Last message ${timeAgo(c.lastMessageAt)}` : "No messages yet"}</span>
+                      <span className="mt-0.5 flex items-baseline justify-between gap-2">
+                        <span className={cn("min-w-0 truncate text-[13px]", c.unreadCount > 0 ? "font-semibold text-rz-text" : "text-rz-muted")}>
+                          {c.blocked ? "Blocked" : c.lastMessage ? `${c.lastMessage.mine ? "You: " : ""}${c.lastMessage.preview}` : "Say hello 👋"}
+                        </span>
+                        {c.lastMessageAt && <span className="shrink-0 text-[11px] text-rz-muted">{timeAgo(c.lastMessageAt)}</span>}
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -439,6 +705,7 @@ export function MessagesView() {
             <Thread
               key={active.id}
               chat={active}
+              canSend={chatsQ.data?.canSend !== false}
               summary={active.counterpart.profileId ? summaries[active.counterpart.profileId] : undefined}
               onBack={() => setSelectedId(null)}
               onChatsChanged={reloadChats}

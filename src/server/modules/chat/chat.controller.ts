@@ -39,8 +39,10 @@ export async function openChatHandler(req: NextRequest) {
 export async function listMyChatsHandler(req: NextRequest) {
   const ctx = await authenticate(req);
   const rows = await chatService.listMyChats(ctx);
-  const views = await dto.toChatSummaryViews(rows);
-  return ok({ chats: views });
+  const views = await dto.toChatSummaryViews(rows, ctx.subject.id);
+  // canSend: may this member send messages at all right now (active membership)? Lets the page show the upgrade
+  // prompt up front instead of after a failed send.
+  return ok({ chats: views, canSend: await chatService.canSendMessages(ctx) });
 }
 
 export async function unreadChatCountHandler(req: NextRequest) {

@@ -50,6 +50,7 @@ import * as interactionsRepo from "@/server/modules/interactions/interactions.re
 import { hasActiveMembership } from "@/server/modules/memberships/membership-gate";
 import { recordEvent } from "@/server/modules/behaviour-events/behaviour-events.service";
 import { notify } from "@/server/modules/notifications/notifications.service";
+import { SITE_URL } from "@/lib/site";
 import * as repo from "./chat.repository";
 import type { ChatRow, MessageRow, ChatSummaryRaw } from "./chat.repository";
 
@@ -179,9 +180,46 @@ export async function sendMessage(ctx: AuthContext, chatId: string, body: string
       body: body.length > 140 ? `${body.slice(0, 140)}…` : body,
       dedupeKey: `chat_message:${message.id}`,
     });
+    scheduleOfflineNudge(message.id, chatId, userId, counterpartId);
   }
 
   return message;
+}
+
+/** Whether the member may send messages right now (active membership). Blocks are reported per chat. */
+export async function canSendMessages(ctx: AuthContext): Promise<boolean> {
+  const userId = requireMemberSubject(ctx);
+  return hasActiveMembership(userId);
+}
+
+/** How long a message may stay unread before the recipient gets an e-mail nudge, and the quiet period between nudges per chat. */
+export const OFFLINE_NUDGE_DELAY_MS = Number(process.env.CHAT_EMAIL_NUDGE_DELAY_MS ?? 120_000);
+const NUDGE_WINDOW_MS = 30 * 60_000;
+
+/**
+ * If the recipient has not read the message after OFFLINE_NUDGE_DELAY_MS, send ONE e-mail saying who wrote — never
+ * the message text (privacy) — at most once per chat per 30 minutes (dedupe key), and only if the member has not
+ * switched e-mail notifications off. Best-effort: a timer in this process; a restart simply skips the nudge.
+ */
+function scheduleOfflineNudge(messageId: string, chatId: string, senderUserId: string, recipientUserId: string): void {
+  const t = setTimeout(async () => {
+    try {
+      if (!(await repo.isMessageUnread(messageId))) return;
+      const names = await interactionsRepo.resolveDisplayNames([senderUserId]);
+      const who = names.get(senderUserId) ?? "A member";
+      const bucket = Math.floor(Date.now() / NUDGE_WINDOW_MS);
+      await notify({
+        userId: recipientUserId,
+        channel: "EMAIL",
+        title: `${who} sent you a message on RishteyZindagi`,
+        body: `${who} sent you a new message.\n\nLog in to read and reply: ${SITE_URL}/dashboard/messages\n\nYou can turn off these e-mails in Settings → Notifications.`,
+        dedupeKey: `chat_email:${chatId}:${recipientUserId}:${bucket}`,
+      });
+    } catch {
+      /* best-effort */
+    }
+  }, OFFLINE_NUDGE_DELAY_MS);
+  (t as { unref?: () => void }).unref?.();
 }
 
 export async function markChatRead(ctx: AuthContext, chatId: string): Promise<number> {
