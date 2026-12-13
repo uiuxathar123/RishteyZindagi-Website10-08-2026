@@ -136,10 +136,15 @@ export function HeroSearchForm() {
       <Button type="submit" fullWidth icon={<Search className="h-4 w-4" />} disabled={status === "checking"} aria-busy={status === "checking"}>
         {status === "checking" ? "Checking…" : "Search Profiles"}
       </Button>
-      <Link href="/search" className="rz-focus mt-3.5 flex w-full items-center justify-center gap-1.5 py-1.5 text-[13.5px] font-semibold text-rz-muted hover:text-rz-maroon">
-        <SlidersHorizontal className="h-3.5 w-3.5" />
-        Advanced Search
-      </Link>
+      <div className="mt-3 flex items-center justify-between gap-3 text-[13.5px]">
+        <Link href="/search" className="rz-focus flex items-center gap-1.5 py-1.5 font-semibold text-rz-muted hover:text-rz-maroon">
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          Advanced search
+        </Link>
+        <Link href="/signup" className="rz-focus py-1.5 font-semibold text-rz-maroon hover:underline">
+          Create free profile
+        </Link>
+      </div>
     </form>
   );
 }

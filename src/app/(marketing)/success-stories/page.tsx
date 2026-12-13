@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { JsonLd, breadcrumbLd } from "@/components/seo/JsonLd";
 import { Container, Section, SectionHeading } from "@/components/ui/Container";
 import { ButtonLink } from "@/components/ui/Button";
 import { StarRating } from "@/components/ui/StarRating";
@@ -63,6 +64,7 @@ export default async function SuccessStoriesPage() {
   }
   return (
     <>
+      <JsonLd data={breadcrumbLd([{ name: "Home", path: "/" }, { name: "Success Stories", path: "/success-stories" }])} />
       <Section className="bg-rz-cream !pb-10">
         <Container className="max-w-2xl text-center">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.22em] text-rz-maroon">

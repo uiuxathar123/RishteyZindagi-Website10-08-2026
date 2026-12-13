@@ -130,6 +130,55 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
   );
 }
 
+/** Phones: the five places members use most, one thumb away. Everything else stays in the ☰ menu. */
+const TAB_ITEMS = [
+  { href: "/dashboard", label: "Home", icon: LayoutGrid },
+  { href: "/dashboard/matches", label: "Matches", icon: Sparkles },
+  { href: "/dashboard/interests", label: "Interests", icon: Heart },
+  { href: "/dashboard/messages", label: "Messages", icon: MessageCircle },
+  { href: "/dashboard/profile", label: "Profile", icon: User },
+] as const;
+
+function BottomTabs({ pathname, unreadMessages }: { pathname: string; unreadMessages: number }) {
+  return (
+    <nav
+      aria-label="Quick navigation"
+      className="fixed inset-x-0 bottom-0 z-sticky border-t border-rz-border bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+    >
+      <ul className="grid grid-cols-5">
+        {TAB_ITEMS.map(({ href, label, icon: Icon }) => {
+          const active = isActive(pathname, href);
+          const badge = href === "/dashboard/messages" && unreadMessages > 0 ? unreadMessages : 0;
+          return (
+            <li key={href}>
+              <Link
+                href={href}
+                aria-current={active ? "page" : undefined}
+                aria-label={badge ? `${label}, ${badge} unread` : label}
+                className={cn(
+                  "rz-focus relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors",
+                  active ? "text-rz-maroon" : "text-rz-muted hover:text-rz-navy"
+                )}
+              >
+                {active && <span className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-rz-maroon" aria-hidden />}
+                <span className="relative">
+                  <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.2 : 1.8} />
+                  {badge > 0 && (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rz-maroon px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
+                      {badge > 99 ? "99+" : badge}
+                    </span>
+                  )}
+                </span>
+                {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
 function pageTitleFor(pathname: string): string {
   const match = [...NAV_ITEMS].reverse().find((item) => isActive(pathname, item.href));
   return match?.label ?? "Dashboard";
@@ -161,6 +210,22 @@ export function DashboardShell({
   useEffect(() => {
     void refreshUnread();
   }, [pathname, refreshUnread]);
+
+  // Unread chat messages for the Messages tab (phones).
+  const [unreadMessages, setUnreadMessages] = useState(0);
+  const refreshUnreadMessages = useCallback(async () => {
+    try {
+      const r = await api.get<{ count: number }>("/chats/unread-count");
+      if (typeof r?.count === "number") setUnreadMessages(r.count);
+    } catch {
+      /* convenience only */
+    }
+  }, []);
+  useEffect(() => {
+    void refreshUnreadMessages();
+    const id = window.setInterval(() => void refreshUnreadMessages(), 45_000);
+    return () => window.clearInterval(id);
+  }, [pathname, refreshUnreadMessages]);
 
   useEffect(() => {
     const id = window.setInterval(() => void refreshUnread(), 60_000);
@@ -312,10 +377,11 @@ export function DashboardShell({
           </div>
         )}
 
-        <main id="main-content" className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
-          <VerifyMobileBanner />
+        <main id="main-content" className="min-w-0 flex-1 px-4 pb-24 pt-6 md:px-8 md:pt-8 lg:pb-8">
+          {pathname !== "/dashboard/settings" && <VerifyMobileBanner />}
           {children}
         </main>
+        <BottomTabs pathname={pathname} unreadMessages={unreadMessages} />
       </div>
     </div>
   );

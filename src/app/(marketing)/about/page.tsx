@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { JsonLd, breadcrumbLd } from "@/components/seo/JsonLd";
 import { Container, Section, SectionHeading } from "@/components/ui/Container";
 import { ButtonLink } from "@/components/ui/Button";
 import { Heart, ShieldCheck, Sparkles, Users2 } from "lucide-react";
@@ -27,6 +28,7 @@ const TIMELINE = [
 export default function AboutPage() {
   return (
     <>
+      <JsonLd data={breadcrumbLd([{ name: "Home", path: "/" }, { name: "About", path: "/about" }])} />
       <Section className="bg-rz-cream !pb-10">
         <Container className="max-w-2xl text-center">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.22em] text-rz-maroon">About Us</p>

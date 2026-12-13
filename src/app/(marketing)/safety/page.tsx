@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { JsonLd, breadcrumbLd } from "@/components/seo/JsonLd";
 import { Container, Section, SectionHeading } from "@/components/ui/Container";
 import { ButtonLink } from "@/components/ui/Button";
 import {
@@ -38,6 +39,7 @@ const TIPS = [
 export default function SafetyPage() {
   return (
     <>
+      <JsonLd data={breadcrumbLd([{ name: "Home", path: "/" }, { name: "Safety", path: "/safety" }])} />
       <Section className="bg-rz-cream !pb-10">
         <Container className="max-w-2xl text-center">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.22em] text-rz-maroon">Safety & Trust</p>

@@ -35,24 +35,28 @@ function GatedCard({ profile, loginNext }: { profile: CardProfile; loginNext?: s
   const pathname = usePathname();
   const next = encodeURIComponent(loginNext ?? pathname ?? "/search");
   return (
-    <article className="flex flex-col overflow-hidden rounded-lg border border-rz-border bg-white">
-      <div className="relative flex aspect-[4/5] w-full flex-col items-center justify-center gap-2 overflow-hidden bg-gradient-to-br from-rz-peach to-rz-champagne text-center">
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/95 text-rz-maroon shadow-card-sm">
-          <Lock className="h-5 w-5" strokeWidth={2} />
+    <article className="flex overflow-hidden rounded-lg border border-rz-border bg-white sm:flex-col">
+      {/* Phones: a compact row (small locked photo + details); larger screens: the tall card. */}
+      <div className="relative flex w-28 shrink-0 flex-col items-center justify-center gap-2 overflow-hidden bg-gradient-to-br from-rz-peach to-rz-champagne text-center sm:aspect-[4/5] sm:w-full">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-rz-maroon shadow-card-sm sm:h-11 sm:w-11">
+          <Lock className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2} />
         </span>
-        <p className="px-4 text-xs font-medium text-rz-navy/80">
+        <p className="hidden px-4 text-xs font-medium text-rz-navy/80 sm:block">
           {profile.photoWithheld ? "Photo visible after you log in" : "No photo added yet"}
         </p>
         {(profile.verified || profile.companyVerified) && (
-          <div className="absolute left-3 top-3 flex flex-col items-start gap-1">
+          <div className="absolute left-2 top-2 hidden flex-col items-start gap-1 sm:left-3 sm:top-3 sm:flex">
             {profile.verified && <VerifiedBadge />}
             {profile.companyVerified && <CompanyVerifiedBadge />}
           </div>
         )}
       </div>
 
-      <div className="flex flex-1 flex-col p-4">
-        <h3 className="mb-1 font-serif text-lg font-semibold text-rz-navy">{profile.displayName}</h3>
+      <div className="flex min-w-0 flex-1 flex-col p-4">
+        <h3 className="mb-1 flex flex-wrap items-center gap-1.5 font-serif text-lg font-semibold text-rz-navy">
+          {profile.displayName}
+          {profile.verified && <VerifiedBadge className="sm:hidden" />}
+        </h3>
         <p className="mb-2 flex items-center gap-1 text-xs text-rz-muted">
           <MapPin className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0">
@@ -68,7 +72,7 @@ function GatedCard({ profile, loginNext }: { profile: CardProfile; loginNext?: s
           )}
           {profile.profession && <li className="text-rz-muted">{profile.profession}</li>}
         </ul>
-        <p className="mb-3 text-xs text-rz-muted">Log in or create a free profile to see photos, full details and connect.</p>
+        <p className="mb-3 hidden text-xs text-rz-muted sm:block">Log in or create a free profile to see photos, full details and connect.</p>
         <div className="mt-auto flex items-center gap-2 border-t border-rz-border pt-3">
           <ButtonLink href={`/login?next=${next}`} size="sm" variant="outline" fullWidth>
             Login

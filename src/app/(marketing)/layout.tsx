@@ -1,5 +1,6 @@
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
+import { JsonLd, ORGANIZATION_LD, WEBSITE_LD } from "@/components/seo/JsonLd";
 
 /**
  * Chrome for every public, logged-out route (home, search, membership,
@@ -16,6 +17,8 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       >
         Skip to main content
       </a>
+      <JsonLd data={ORGANIZATION_LD} />
+      <JsonLd data={WEBSITE_LD} />
       <Header />
       <main id="main-content" className="flex-1">
         {children}

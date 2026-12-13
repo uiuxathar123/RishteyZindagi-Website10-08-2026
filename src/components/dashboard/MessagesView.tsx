@@ -794,7 +794,7 @@ export function MessagesView() {
           <ActionError error={openError} className="text-sm text-rz-danger" />
         </div>
       )}
-      <div className="flex h-[calc(100vh-240px)] min-h-[440px] overflow-hidden rounded-lg border border-rz-border bg-white">
+      <div className="flex h-[calc(100dvh-260px)] min-h-[420px] overflow-hidden rounded-lg border border-rz-border bg-white lg:h-[calc(100vh-240px)] lg:min-h-[440px]">
         <aside className={cn("w-full shrink-0 flex-col overflow-y-auto border-rz-border lg:flex lg:w-[300px] lg:border-r", active ? "hidden lg:flex" : "flex")}>
           <ul className="divide-y divide-rz-border">
             {chats.map((c) => {

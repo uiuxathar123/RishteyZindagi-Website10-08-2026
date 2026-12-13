@@ -78,7 +78,7 @@
 }
 
 .searchCard {
-  position: static; order: 3; width: 100%; z-index: 10;
+  position: static; order: 1; width: 100%; z-index: 10;
   background: rgba(255, 255, 255, 0.97);
   border-radius: var(--rz-radius-lg);
   box-shadow: var(--rz-shadow-card);
@@ -89,7 +89,7 @@
 .fields { display: grid; grid-template-columns: 1fr; gap: 14px; margin: 0 0 18px; }
 .fieldFull { grid-column: 1 / -1; }
 
-.couple { position: static; order: 2; z-index: 5; width: min(62%, 320px); }
+.couple { position: static; order: 3; z-index: 5; width: min(62%, 320px); }
 .coupleFrame {
   position: relative; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 20px;
   background: linear-gradient(165deg, #F3D9C2 0%, #E7B896 40%, #D89A8B 70%, #B9707C 100%);
@@ -107,7 +107,7 @@
 .coupleGlow { position: absolute; inset: -10%; z-index: -1; background: radial-gradient(60% 55% at 50% 35%, rgba(255, 224, 168, 0.55) 0%, rgba(255, 224, 168, 0) 70%); pointer-events: none; }
 
 .anniversary {
-  position: relative; order: 1; z-index: 8; width: 100%; max-width: 420px;
+  position: relative; order: 2; z-index: 8; width: 100%; max-width: 420px;
   display: flex; flex-direction: column; align-items: center; text-align: center;
 }
 .anniversary::before {
@@ -232,11 +232,14 @@
 }
 
 @media (max-width: 767px) {
-  .container { padding: 26px 18px 34px; gap: 20px; }
-  .couple { width: min(66%, 260px); }
-  .ringWrap { width: 272px; height: 272px; }
-  .numeralWrap { width: 150px; }
-  .years { font-size: 30px; }
+  /* Mobile: the search (the page's job) comes first; the anniversary badge follows, smaller. */
+  .container { padding: 20px 16px 34px; gap: 26px; }
+  .searchCard { padding: 22px 18px; }
+  .couple { width: min(58%, 230px); }
+  .ringWrap { width: 196px; height: 196px; margin-top: 6px; }
+  .numeralWrap { width: 108px; }
+  .years { font-size: 23px; }
+  .thanks { display: none; }
   .fields { grid-template-columns: 1fr; }
   .trust { gap: 16px 12px; }
   .trustItem { width: 40%; }

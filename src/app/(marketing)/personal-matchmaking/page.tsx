@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { JsonLd, breadcrumbLd } from "@/components/seo/JsonLd";
 import { Container, Section } from "@/components/ui/Container";
 import { Accordion } from "@/components/ui/Accordion";
 import { MatchmakingOfferClient } from "@/components/matchmaking/MatchmakingOfferClient";
@@ -34,6 +35,7 @@ const FAQ = [
 export default function PersonalMatchmakingPage() {
   return (
     <>
+      <JsonLd data={breadcrumbLd([{ name: "Home", path: "/" }, { name: "Personal Matchmaking", path: "/personal-matchmaking" }])} />
       <Section className="bg-rz-cream !pb-10">
         <Container className="max-w-2xl text-center">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.22em] text-rz-maroon">Personal Matchmaking</p>

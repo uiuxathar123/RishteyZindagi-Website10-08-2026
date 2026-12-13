@@ -1,9 +1,9 @@
 "use client";
 
-import { SlidersHorizontal, Users } from "lucide-react";
+import { HeartHandshake, SlidersHorizontal, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FilterPanel, type AdvancedAccess } from "./FilterPanel";
 import { PAGE_SIZE, SORT_OPTIONS, activeFilterCount, advancedFilterCount, parseFilters, toQuery, toSearchString, withoutAdvanced, type SearchFilters } from "./searchFilters";
 import { Pager } from "@/components/profile/Pager";
@@ -54,6 +54,19 @@ export function SearchClient() {
   const here = toSearchString(filters);
   const loginNext = here ? `/search?${here}` : "/search";
   const count = activeFilterCount(filters);
+  // Mobile: filters open as a full-height sheet instead of pushing the results down.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSheetOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [sheetOpen]);
 
   return (
     <Container className="py-8 md:py-12">
@@ -85,18 +98,47 @@ export function SearchClient() {
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[260px_1fr]">
-        {/* Mobile: collapsible native <details> sheet */}
-        <details className="group rounded-lg border border-rz-border bg-white lg:hidden">
-          <summary className="rz-focus flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-semibold text-rz-navy">
+        {/* Mobile: a sticky "Filters" button that opens a full-height sheet */}
+        <div className="sticky top-[76px] z-20 -mx-4 bg-rz-cream/95 px-4 py-2 backdrop-blur lg:hidden">
+          <button
+            type="button"
+            onClick={() => setSheetOpen(true)}
+            aria-haspopup="dialog"
+            className="rz-focus flex w-full items-center justify-between rounded-full border border-rz-border bg-white px-4 py-2.5 text-sm font-semibold text-rz-navy shadow-sm"
+          >
             <span className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4" /> Filters{count ? ` (${count})` : ""}
+              <SlidersHorizontal className="h-4 w-4" /> Filters
             </span>
-            <span className="text-rz-muted transition-transform group-open:rotate-180">⌄</span>
-          </summary>
-          <div className="border-t border-rz-border p-4">
-            <FilterPanel idPrefix="m" value={filters} onApply={go} onReset={reset} access={access} />
+            {count > 0 && <span className="rounded-full bg-rz-maroon px-2 py-0.5 text-[11px] font-bold text-white">{count} on</span>}
+          </button>
+        </div>
+        {sheetOpen && (
+          <div role="dialog" aria-modal="true" aria-label="Search filters" className="fixed inset-0 z-modal flex flex-col bg-white lg:hidden">
+            <div className="flex items-center justify-between border-b border-rz-border px-4 py-3">
+              <p className="flex items-center gap-2 font-serif text-lg font-semibold text-rz-navy">
+                <SlidersHorizontal className="h-4 w-4" /> Filters
+              </p>
+              <button type="button" aria-label="Close filters" onClick={() => setSheetOpen(false)} className="rz-focus flex h-10 w-10 items-center justify-center rounded-full text-rz-navy hover:bg-rz-cream">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4">
+              <FilterPanel
+                idPrefix="m"
+                value={filters}
+                onApply={(f) => {
+                  setSheetOpen(false);
+                  go(f);
+                }}
+                onReset={() => {
+                  setSheetOpen(false);
+                  reset();
+                }}
+                access={access}
+              />
+            </div>
           </div>
-        </details>
+        )}
 
         <aside className="hidden lg:block">
           <div className="sticky top-24 rounded-lg border border-rz-border bg-white p-5">
@@ -163,10 +205,20 @@ export function SearchClient() {
             />
           ) : data ? (
             <div className={results.loading ? "opacity-60 transition-opacity" : "transition-opacity"} aria-busy={results.loading}>
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3">
                 {cards.map((c) => (
                   <ProfileCard key={c.profileId} profile={c} loginNext={loginNext} />
                 ))}
+                {visitor && data.page === data.totalPages && (
+                  <div className="flex flex-col justify-center rounded-lg border border-dashed border-rz-maroon/40 bg-white p-6 text-center sm:min-h-[260px]">
+                    <HeartHandshake className="mx-auto h-8 w-8 text-rz-maroon" strokeWidth={1.6} aria-hidden />
+                    <p className="mt-3 font-serif text-lg font-semibold text-rz-navy">Let the right match find you</p>
+                    <p className="mt-1 text-sm text-rz-muted">Create a free profile and we&apos;ll recommend members who fit what you&apos;re looking for.</p>
+                    <Link href="/signup" className="rz-focus mx-auto mt-4 inline-flex h-10 items-center rounded-full bg-rz-maroon px-5 text-sm font-semibold text-white hover:bg-rz-maroon-dark">
+                      Create free profile
+                    </Link>
+                  </div>
+                )}
               </div>
               {results.error && (
                 <p role="alert" className="mt-4 text-sm text-rz-danger">

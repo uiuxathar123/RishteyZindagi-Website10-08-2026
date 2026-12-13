@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { JsonLd, breadcrumbLd } from "@/components/seo/JsonLd";
 import { Container, Section, SectionHeading } from "@/components/ui/Container";
 import { PlansCatalog } from "@/components/membership/PlansCatalog";
 import { Accordion } from "@/components/ui/Accordion";
@@ -41,6 +42,7 @@ export default async function MembershipPage() {
 
   return (
     <>
+      <JsonLd data={breadcrumbLd([{ name: "Home", path: "/" }, { name: "Membership", path: "/membership" }])} />
       <Section className="bg-rz-cream !pb-10">
         <Container className="max-w-2xl text-center">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.22em] text-rz-maroon">Membership</p>

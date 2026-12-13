@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Container, Section } from "@/components/ui/Container";
 import { Accordion } from "@/components/ui/Accordion";
 import { FAQS } from "@/data/faqs";
+import { JsonLd, breadcrumbLd } from "@/components/seo/JsonLd";
 
 export const metadata: Metadata = {
   title: "FAQs",
@@ -14,6 +15,14 @@ const CATEGORIES = ["Getting Started", "Matching", "Membership & Billing", "Safe
 export default function FAQPage() {
   return (
     <Section>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: FAQS.map((f) => ({ "@type": "Question", name: f.question, acceptedAnswer: { "@type": "Answer", text: f.answer } })),
+        }}
+      />
+      <JsonLd data={breadcrumbLd([{ name: "Home", path: "/" }, { name: "FAQs", path: "/faq" }])} />
       <Container className="max-w-3xl">
         <div className="mb-12 text-center">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.22em] text-rz-maroon">Questions</p>
