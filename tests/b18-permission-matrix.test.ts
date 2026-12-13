@@ -42,6 +42,7 @@ const MATRIX: Record<string, Record<string, Rule>> = {
   "admin/profiles/[profileId]/verify": { PATCH: "profiles.verify" },
   "admin/reports": { GET: "reports.resolve" },
   "admin/reports/[reportId]": { PATCH: "reports.resolve" },
+  "admin/reports/[reportId]/conversation": { GET: "reports.resolve" },
   "admin/report-categories": { GET: "reports.categories.manage", POST: "reports.categories.manage" },
   "admin/report-categories/[categoryId]": { PATCH: "reports.categories.manage" },
   "admin/memberships": { GET: "payments.review" },

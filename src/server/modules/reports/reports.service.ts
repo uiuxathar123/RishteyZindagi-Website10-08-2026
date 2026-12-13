@@ -18,6 +18,7 @@
 import { NotFoundError, AuthorizationError, ConflictError, ValidationError } from "@/server/lib/errors";
 import type { AuthContext } from "@/server/middleware/authenticate";
 import { requirePermission } from "@/server/middleware/rbac";
+import * as chatRepo from "@/server/modules/chat/chat.repository";
 import { record as recordAudit } from "@/server/modules/audit/audit.service";
 import * as repo from "./reports.repository";
 import type { ReportRow, ReportCategoryRow, ReportStatus } from "./reports.repository";
@@ -275,4 +276,60 @@ export async function liftSuspension(
     userAgent: meta.userAgent,
     metadata: { suspensionId: activeSuspension.id },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Admin: read the chat between the reporter and the reported member
+// ---------------------------------------------------------------------------
+
+export interface ReportConversation {
+  chatId: string | null;
+  messages: Array<{ id: string; from: "REPORTER" | "REPORTED"; body: string; sentAt: string; readAt: string | null; deletedAt: string | null }>;
+  truncated: boolean;
+}
+
+const CONVERSATION_LIMIT = 300;
+
+/**
+ * Lets a moderator read the conversation behind a report — only the chat between the two people named on the
+ * report, only with `reports.resolve`, and every view is written to the audit log. Unsent messages are shown with
+ * their original text and marked, so they cannot be used to hide abuse.
+ */
+export async function getReportConversation(
+  ctx: AuthContext,
+  reportId: string,
+  meta: { ipAddress?: string | null; userAgent?: string | null }
+): Promise<ReportConversation> {
+  await requirePermission(ctx, REPORTS_PERMISSION);
+  const report = await repo.findReportById(reportId);
+  if (!report) throw new NotFoundError("Report not found.");
+  const chatId = await chatRepo.findChatBetween(report.reporterUserId, report.reportedUserId);
+  const rows = chatId ? await chatRepo.messagesForModeration(chatId, CONVERSATION_LIMIT + 1) : [];
+  const truncated = rows.length > CONVERSATION_LIMIT;
+  const shown = truncated ? rows.slice(rows.length - CONVERSATION_LIMIT) : rows;
+
+  await recordAudit({
+    actorType: "ADMIN",
+    actorId: ctx.subject.id,
+    actorRole: ctx.adminRoleName,
+    action: "report.conversation_viewed",
+    entityType: "report",
+    entityId: reportId,
+    ipAddress: meta.ipAddress,
+    userAgent: meta.userAgent,
+    metadata: { chatId, messagesShown: shown.length },
+  });
+
+  return {
+    chatId,
+    truncated,
+    messages: shown.map((m) => ({
+      id: m.id,
+      from: m.senderUserId === report.reporterUserId ? "REPORTER" : "REPORTED",
+      body: m.body,
+      sentAt: m.sentAt.toISOString(),
+      readAt: m.readAt ? m.readAt.toISOString() : null,
+      deletedAt: m.deletedAt ? m.deletedAt.toISOString() : null,
+    })),
+  };
 }

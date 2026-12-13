@@ -115,3 +115,27 @@ export async function streamMessagesHandler(req: NextRequest, params: { chatId: 
     },
   });
 }
+
+// --- Typing indicator + unsend ----------------------------------------------
+
+const typingSchema = z.object({ typing: z.boolean() }).strict();
+
+export async function typingHandler(req: NextRequest, params: { chatId: string }) {
+  const ctx = await authenticate(req);
+  // Clients ping at most every ~3 s while typing; the limit leaves headroom for several tabs.
+  checkRateLimit(`chat-typing:${ctx.subject.id}`, 60, 60_000);
+  const { chatId } = parseParams(chatParamsSchema, params);
+  const body = await parseJsonBody(req, typingSchema);
+  await chatService.pingTyping(ctx, chatId, body.typing);
+  return ok({ ok: true });
+}
+
+const messageParamsSchema = z.object({ chatId: uuidField, messageId: uuidField });
+
+export async function unsendMessageHandler(req: NextRequest, params: { chatId: string; messageId: string }) {
+  const ctx = await authenticate(req);
+  checkRateLimit(`chat-unsend:${ctx.subject.id}`, 30, 60_000);
+  const { chatId, messageId } = parseParams(messageParamsSchema, params);
+  const message = await chatService.unsendMessage(ctx, chatId, messageId);
+  return ok({ message: dto.toMessageView(message, ctx.subject.id) }, "Message deleted.");
+}

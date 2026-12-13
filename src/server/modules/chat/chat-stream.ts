@@ -54,6 +54,9 @@ export async function openMessageStream(ctx: AuthContext, chatId: string, lastEv
   const sinceIso = await repo.dbNowIso();
   let cursor: string | null = lastEventId && /^[0-9a-f-]{36}$/i.test(lastEventId) && (await repo.messageExistsInChat(chatId, lastEventId)) ? lastEventId : await repo.latestMessageId(chatId);
   const seen = new Set<string>();
+  // Read receipts and unsends that happen while the stream is open are sent as updated "message" events.
+  let changesSince = sinceIso;
+  let typingShown = false;
 
   acquire(userId);
   const enc = new TextEncoder();
@@ -93,6 +96,16 @@ export async function openMessageStream(ctx: AuthContext, chatId: string, lastEv
         seen.add(row.id);
         cursor = row.id;
         write(`id: ${row.id}\nevent: message\ndata: ${JSON.stringify(dto.toMessageView(row, userId))}\n\n`);
+      }
+      const nowIso = await repo.dbNowIso();
+      for (const row of await repo.messagesChangedSince(chatId, changesSince, BATCH)) {
+        write(`event: message\ndata: ${JSON.stringify(dto.toMessageView(row, userId))}\n\n`);
+      }
+      changesSince = nowIso;
+      const typing = await repo.counterpartTyping(chatId, userId);
+      if (typing !== typingShown) {
+        typingShown = typing;
+        write(`event: typing\ndata: ${JSON.stringify({ typing })}\n\n`);
       }
       if (seen.size > 500) {
         const keep = [...seen].slice(-100);

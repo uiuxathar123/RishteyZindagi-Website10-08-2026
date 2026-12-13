@@ -85,7 +85,7 @@ export interface ChatSummaryRaw {
   counterpartUserId: string | undefined;
   unreadCount: number;
   /** Newest message in the chat (for the conversation list preview), if any. */
-  lastMessage?: { body: string; senderUserId: string } | null;
+  lastMessage?: { body: string; senderUserId: string; deleted: boolean } | null;
 }
 
 /**
@@ -124,16 +124,16 @@ export async function listMyChatSummaries(userId: string): Promise<ChatSummaryRa
 }
 
 /** Newest message of each chat in one query (DISTINCT ON, same `sent_at, id` order the thread uses). */
-async function latestMessagePerChat(chatIds: string[]): Promise<Map<string, { body: string; senderUserId: string }>> {
-  const map = new Map<string, { body: string; senderUserId: string }>();
+async function latestMessagePerChat(chatIds: string[]): Promise<Map<string, { body: string; senderUserId: string; deleted: boolean }>> {
+  const map = new Map<string, { body: string; senderUserId: string; deleted: boolean }>();
   if (chatIds.length === 0) return map;
   const res = await db.execute(sql`
-    SELECT DISTINCT ON (chat_id) chat_id, body, sender_user_id
+    SELECT DISTINCT ON (chat_id) chat_id, body, sender_user_id, deleted_at
     FROM messages
     WHERE chat_id IN (${sql.join(chatIds.map((id) => sql`${id}::uuid`), sql`, `)})
     ORDER BY chat_id, sent_at DESC, id DESC`);
-  for (const r of res.rows as Array<{ chat_id: string; body: string; sender_user_id: string }>) {
-    map.set(r.chat_id, { body: r.body, senderUserId: r.sender_user_id });
+  for (const r of res.rows as Array<{ chat_id: string; body: string; sender_user_id: string; deleted_at: unknown }>) {
+    map.set(r.chat_id, { body: r.body, senderUserId: r.sender_user_id, deleted: r.deleted_at !== null });
   }
   return map;
 }
@@ -261,5 +261,72 @@ function rowToMessage(r: Record<string, unknown>): MessageRow {
     body: String(r.body),
     sentAt: d(r.sent_at) as Date,
     readAt: d(r.read_at),
+    deletedAt: d(r.deleted_at),
   };
+}
+
+// --- Typing + unsend -------------------------------------------------------
+
+export async function setTyping(chatId: string, userId: string): Promise<void> {
+  await db
+    .update(chatParticipants)
+    .set({ typingAt: sql`now()` })
+    .where(and(eq(chatParticipants.chatId, chatId), eq(chatParticipants.userId, userId)));
+}
+
+/** True when the OTHER participant pinged "typing" within the last `withinSeconds` (database clock). */
+export async function counterpartTyping(chatId: string, userId: string, withinSeconds = 5): Promise<boolean> {
+  const res = await db.execute(sql`
+    SELECT 1 FROM chat_participants
+    WHERE chat_id = ${chatId}::uuid AND user_id <> ${userId}::uuid
+      AND typing_at IS NOT NULL AND typing_at > now() - make_interval(secs => ${withinSeconds})
+    LIMIT 1`);
+  return res.rows.length > 0;
+}
+
+export async function stopTyping(chatId: string, userId: string): Promise<void> {
+  await db.update(chatParticipants).set({ typingAt: null }).where(and(eq(chatParticipants.chatId, chatId), eq(chatParticipants.userId, userId)));
+}
+
+export async function findMessageInChat(chatId: string, messageId: string): Promise<MessageRow | undefined> {
+  const [row] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.chatId, chatId))).limit(1);
+  return row;
+}
+
+/** Marks a message as unsent. Only the sender, only while not already unsent. */
+export async function unsendMessage(chatId: string, messageId: string, senderUserId: string): Promise<MessageRow | undefined> {
+  const [row] = await db
+    .update(messages)
+    .set({ deletedAt: sql`now()` })
+    .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId), eq(messages.senderUserId, senderUserId), isNull(messages.deletedAt)))
+    .returning();
+  return row;
+}
+
+/** Messages in the chat that were read or unsent after `sinceIso` (live stream sends these as updates). */
+export async function messagesChangedSince(chatId: string, sinceIso: string, limit: number): Promise<MessageRow[]> {
+  return db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.chatId, chatId), sql`(${messages.readAt} > ${sinceIso}::timestamptz OR ${messages.deletedAt} > ${sinceIso}::timestamptz)`))
+    .limit(limit);
+}
+
+// --- Moderation (admin) -----------------------------------------------------
+
+/** The chat (if any) whose two participants are exactly these members. */
+export async function findChatBetween(userA: string, userB: string): Promise<string | null> {
+  const res = await db.execute(sql`
+    SELECT a.chat_id FROM chat_participants a
+    JOIN chat_participants b ON b.chat_id = a.chat_id
+    WHERE a.user_id = ${userA}::uuid AND b.user_id = ${userB}::uuid
+    LIMIT 1`);
+  const row = res.rows[0] as { chat_id?: string } | undefined;
+  return row?.chat_id ?? null;
+}
+
+/** Newest `limit` messages, oldest first, INCLUDING unsent ones (moderation sees the original text). */
+export async function messagesForModeration(chatId: string, limit: number): Promise<MessageRow[]> {
+  const rows = await db.select().from(messages).where(eq(messages.chatId, chatId)).orderBy(desc(messages.sentAt), desc(messages.id)).limit(limit);
+  return rows.reverse();
 }

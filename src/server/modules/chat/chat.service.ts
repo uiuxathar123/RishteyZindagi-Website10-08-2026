@@ -171,6 +171,7 @@ export async function sendMessage(ctx: AuthContext, chatId: string, body: string
 
   const message = await repo.insertMessage(chatId, userId, body);
   await repo.touchLastMessageAt(chatId, message.sentAt);
+  await repo.stopTyping(chatId, userId);
 
   if (counterpartId) {
     await notify({
@@ -184,6 +185,34 @@ export async function sendMessage(ctx: AuthContext, chatId: string, body: string
   }
 
   return message;
+}
+
+/** "Is typing" ping. Participant only; ignored silently for a blocked pair. Clients send it at most every ~3 s. */
+export async function pingTyping(ctx: AuthContext, chatId: string, typing: boolean): Promise<void> {
+  const userId = requireMemberSubject(ctx);
+  await assertParticipant(chatId, userId);
+  if (!typing) return repo.stopTyping(chatId, userId);
+  const counterpartId = await repo.getOtherParticipant(chatId, userId);
+  if (counterpartId && (await interactionsRepo.isBlockedEitherDirection(userId, counterpartId))) return;
+  await repo.setTyping(chatId, userId);
+}
+
+/** The sender may unsend ("delete for everyone") a message for this long after sending it. */
+export const UNSEND_WINDOW_MS = 15 * 60_000;
+
+export async function unsendMessage(ctx: AuthContext, chatId: string, messageId: string): Promise<MessageRow> {
+  const userId = requireMemberSubject(ctx);
+  await assertParticipant(chatId, userId);
+  const msg = await repo.findMessageInChat(chatId, messageId);
+  // Same answer whether the message doesn't exist or isn't yours.
+  if (!msg || msg.senderUserId !== userId) throw new NotFoundError("Message not found.");
+  if (msg.deletedAt) return msg;
+  if (Date.now() - msg.sentAt.getTime() > UNSEND_WINDOW_MS) {
+    throw new ValidationError("Messages can only be deleted within 15 minutes of sending.");
+  }
+  const updated = await repo.unsendMessage(chatId, messageId, userId);
+  if (!updated) throw new NotFoundError("Message not found.");
+  return updated;
 }
 
 /** Whether the member may send messages right now (active membership). Blocks are reported per chat. */

@@ -42,6 +42,8 @@ export interface MessageView {
    * "mine" vs "theirs" bubbles without re-deriving it from senderUserId
    * client-side. */
   mine: boolean;
+  /** The sender unsent it: `body` is empty and the client shows "This message was deleted". */
+  deleted: boolean;
 }
 
 export async function toChatView(chat: ChatRow, counterpartUserId: string): Promise<ChatView> {
@@ -79,7 +81,10 @@ export async function toChatSummaryViews(rows: ChatSummaryRaw[], viewerUserId: s
     },
     unreadCount: r.unreadCount,
     lastMessage: r.lastMessage
-      ? { preview: r.lastMessage.body.replace(/\s+/g, " ").trim().slice(0, 120), mine: r.lastMessage.senderUserId === viewerUserId }
+      ? {
+          preview: r.lastMessage.deleted ? "Message deleted" : r.lastMessage.body.replace(/\s+/g, " ").trim().slice(0, 120),
+          mine: r.lastMessage.senderUserId === viewerUserId,
+        }
       : null,
     blocked: blockedFlags[i],
   }));
@@ -90,10 +95,12 @@ export function toMessageView(row: MessageRow, viewerUserId: string): MessageVie
     id: row.id,
     chatId: row.chatId,
     senderUserId: row.senderUserId,
-    body: row.body,
+    // An unsent message's text never leaves the server (kept only for moderation).
+    body: row.deletedAt ? "" : row.body,
     sentAt: row.sentAt.toISOString(),
     readAt: row.readAt ? row.readAt.toISOString() : null,
     mine: row.senderUserId === viewerUserId,
+    deleted: row.deletedAt !== null && row.deletedAt !== undefined,
   };
 }
 

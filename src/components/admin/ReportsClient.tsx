@@ -140,8 +140,10 @@ function ReportRow({ report, categoryName, onChanged }: { report: AdminReportRow
   }
 
   const closed = report.status === "DISMISSED" || report.status === "RESOLVED";
+  const [showChat, setShowChat] = useState(false);
 
   return (
+    <>
     <tr className="border-b border-rz-border last:border-0">
       <td className={td}>
         <ShortId id={report.reportedUserId} href={`/admin/users?user=${report.reportedUserId}`} />
@@ -176,8 +178,61 @@ function ReportRow({ report, categoryName, onChanged }: { report: AdminReportRow
             Dismiss
           </Button>
         )}
+        <button
+          type="button"
+          onClick={() => setShowChat((v) => !v)}
+          aria-expanded={showChat}
+          className="rz-focus mt-2 block text-[12.5px] font-semibold text-rz-maroon hover:underline"
+        >
+          {showChat ? "Hide conversation" : "View conversation"}
+        </button>
       </td>
     </tr>
+    {showChat && (
+      <tr className="border-b border-rz-border bg-rz-cream/40">
+        <td colSpan={7} className="px-4 py-4">
+          <ReportConversationPanel reportId={report.id} />
+        </td>
+      </tr>
+    )}
+    </>
+  );
+}
+
+type ConversationMsg = { id: string; from: "REPORTER" | "REPORTED"; body: string; sentAt: string; readAt: string | null; deletedAt: string | null };
+
+/** The chat between the reporter and the reported member. Opening it is recorded in the audit log. */
+function ReportConversationPanel({ reportId }: { reportId: string }) {
+  const q = useAsync(
+    (signal) => adminApi.get<{ chatId: string | null; truncated: boolean; messages: ConversationMsg[] }>(`/reports/${reportId}/conversation`, { signal }),
+    [reportId]
+  );
+  if (q.loading && !q.data) return <ListSkeleton rows={3} />;
+  if (q.error && !q.data) return <ActionError error={q.error} />;
+  const d = q.data;
+  if (!d || !d.chatId) return <p className="text-sm text-rz-muted">These two members have never chatted.</p>;
+  if (d.messages.length === 0) return <p className="text-sm text-rz-muted">The chat exists but has no messages.</p>;
+  return (
+    <div>
+      <p className="mb-3 text-[12.5px] text-rz-muted">
+        Viewing is recorded in the audit log.{d.truncated ? " Showing the latest 300 messages." : ""} Unsent messages are shown with their
+        original text.
+      </p>
+      <ol className="max-h-[420px] space-y-2 overflow-y-auto rounded-lg border border-rz-border bg-white p-3">
+        {d.messages.map((m) => (
+          <li key={m.id} className={m.from === "REPORTED" ? "flex justify-start" : "flex justify-end"}>
+            <div className={`max-w-[75%] rounded-lg px-3 py-2 text-sm ${m.from === "REPORTED" ? "bg-rz-danger/5 ring-1 ring-rz-danger/20" : "bg-rz-cream"}`}>
+              <p className="text-[11px] font-semibold text-rz-muted">{m.from === "REPORTED" ? "Reported member" : "Reporter"}</p>
+              <p className={`whitespace-pre-wrap break-words ${m.deletedAt ? "text-rz-muted line-through" : "text-rz-text"}`}>{m.body}</p>
+              <p className="mt-1 text-[11px] text-rz-muted">
+                {formatDateTime(m.sentAt)}
+                {m.deletedAt ? ` · unsent ${formatDateTime(m.deletedAt)}` : ""}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

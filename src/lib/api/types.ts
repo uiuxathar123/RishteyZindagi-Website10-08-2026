@@ -317,6 +317,8 @@ export interface MessageView {
   sentAt: string;
   readAt: string | null;
   mine: boolean;
+  /** Unsent by the sender: body is empty. */
+  deleted?: boolean;
 }
 
 // --- notifications -------------------------------------------------------

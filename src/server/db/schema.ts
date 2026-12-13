@@ -843,6 +843,8 @@ export const chatParticipants = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Last "is typing" ping from this participant (drives the typing indicator; stale after a few seconds). */
+    typingAt: timestamp("typing_at", { withTimezone: true }),
   },
   (t) => ({
     pairIdx: uniqueIndex("chat_participants_pair_idx").on(t.chatId, t.userId),
@@ -862,6 +864,8 @@ export const messages = pgTable(
     body: text("body").notNull(),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
     readAt: timestamp("read_at", { withTimezone: true }),
+    /** Sender unsent the message ("deleted for everyone"). Members see a placeholder; the text is kept for moderation only. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => ({
     chatIdx: index("messages_chat_idx").on(t.chatId),

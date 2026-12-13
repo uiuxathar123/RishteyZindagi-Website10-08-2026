@@ -140,3 +140,10 @@ export async function liftSuspensionHandler(req: NextRequest, params: { userId: 
   await reportsService.liftSuspension(ctx, userId, meta);
   return ok({ userId }, "Suspension lifted.");
 }
+
+/** Moderator reads the chat behind a report (audited). */
+export async function reportConversationHandler(req: NextRequest, params: { reportId: string }) {
+  const ctx = await authenticate(req);
+  const { reportId } = parseParams(z.object({ reportId: uuidField }), params);
+  return ok(await reportsService.getReportConversation(ctx, reportId, requestMeta(req)));
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, Check, CheckCheck, Crown, Flag, Loader2, MessageCircle, MoreVertical, Send, ShieldAlert, ShieldOff, UserRound, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Ban, Check, CheckCheck, Crown, Flag, Loader2, MessageCircle, MoreVertical, Send, ShieldAlert, ShieldOff, Smile, Trash2, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -104,6 +104,11 @@ function SafetyNote({ flags }: { flags: ChatSafetyFlags }) {
 
 type Panel = null | "report" | "block";
 
+/** Matches the server's 15-minute unsend window. */
+const UNSEND_WINDOW_MS = 15 * 60_000;
+const TYPING_PING_MS = 3_000;
+const EMOJIS = ["🙏", "😊", "😀", "😂", "🥰", "😍", "😇", "🙂", "😅", "🤗", "🤔", "😌", "👍", "👌", "👏", "🙌", "💐", "🌹", "❤️", "💕", "✨", "🎉", "☕", "🌸", "😉", "😎", "🙈", "🤝", "💯", "✅", "🎂", "🌙"];
+
 function Thread({
   chat,
   summary,
@@ -130,6 +135,12 @@ function Thread({
   const [panel, setPanel] = useState<Panel>(null);
   const [blockedNow, setBlockedNow] = useState(false);
   const [tipHidden, setTipHidden] = useState(true);
+  const [otherTyping, setOtherTyping] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [confirmUnsend, setConfirmUnsend] = useState<string | null>(null);
+  const [unsendError, setUnsendError] = useState<ApiError | null>(null);
+  const lastTypingPing = useRef(0);
+  const emojiRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -222,9 +233,20 @@ function Thread({
         /* a malformed event is ignored; the poll still catches up */
       }
     });
+    es.addEventListener("typing", (ev) => {
+      if (!alive.current) return;
+      try {
+        setOtherTyping(Boolean((JSON.parse((ev as MessageEvent<string>).data) as { typing?: boolean }).typing));
+      } catch {
+        /* ignore */
+      }
+    });
     es.onerror = () => {
       if (!alive.current) return;
-      if (es.readyState === EventSource.CLOSED) setLive(false);
+      if (es.readyState === EventSource.CLOSED) {
+        setLive(false);
+        setOtherTyping(false);
+      }
     };
     return () => {
       es.close();
@@ -245,6 +267,61 @@ function Thread({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }, [draft]);
+
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (emojiRef.current && !emojiRef.current.contains(e.target as Node)) setEmojiOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setEmojiOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [emojiOpen]);
+
+  // A received message ends "typing…" at once.
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (last && !last.mine) setOtherTyping(false);
+  }, [messages]);
+
+  /** Tell the other member we're typing — at most every 3 s; a stopped / cleared draft says so once. */
+  function pingTyping(typing: boolean) {
+    const now = Date.now();
+    if (typing && now - lastTypingPing.current < TYPING_PING_MS) return;
+    if (!typing && lastTypingPing.current === 0) return;
+    lastTypingPing.current = typing ? now : 0;
+    void api.post(`/chats/${chat.id}/typing`, { typing }).catch(() => undefined);
+  }
+
+  function insertEmoji(e: string) {
+    const el = textarea.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = (draft.slice(0, start) + e + draft.slice(end)).slice(0, MAX_LENGTH);
+    setDraft(next);
+    requestAnimationFrame(() => {
+      el?.focus();
+      const pos = Math.min(start + e.length, next.length);
+      el?.setSelectionRange(pos, pos);
+    });
+  }
+
+  async function unsend(id: string) {
+    setUnsendError(null);
+    try {
+      const res = await api.delete<{ message: MessageView }>(`/chats/${chat.id}/messages/${id}`);
+      if (!alive.current) return;
+      setMessages((prev) => mergeMessages(prev, [res.message]));
+      setConfirmUnsend(null);
+      onChatsChanged();
+    } catch (e) {
+      if (alive.current) setUnsendError(toError(e));
+    }
+  }
 
   async function loadOlder() {
     setOlderPending(true);
@@ -285,6 +362,7 @@ function Thread({
       stickToBottom.current = true;
       setMessages((prev) => mergeMessages(prev, [res.message]));
       setDraft(""); // cleared only after the server accepted it
+      lastTypingPing.current = 0; // the server clears "typing" when a message arrives
       onChatsChanged();
       textarea.current?.focus();
     } catch (err) {
@@ -325,7 +403,9 @@ function Thread({
         <Avatar src={card?.photoSrc} alt={name} size="sm" fallbackSrc={card ? cardAvatar(card) : undefined} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-serif text-[15px] font-semibold text-rz-navy">{name}</p>
-          <p className="truncate text-xs text-rz-muted">{card ? locationLine(card) : " "}</p>
+          <p className={cn("truncate text-xs", otherTyping ? "font-semibold text-rz-success" : "text-rz-muted")} aria-live="polite">
+            {otherTyping ? "typing…" : card ? locationLine(card) : " "}
+          </p>
         </div>
         <div ref={menuRef} className="relative">
           <button
@@ -443,19 +523,33 @@ function Thread({
                   );
                 }
                 const m = r.m;
-                const flags = !m.mine ? chatSafetyFlags(m.body) : null;
+                const flags = !m.mine && !m.deleted ? chatSafetyFlags(m.body) : null;
+                const canUnsend = m.mine && !m.deleted && Date.now() - new Date(m.sentAt).getTime() < UNSEND_WINDOW_MS;
                 return (
-                  <div key={m.id} className={cn("flex flex-col", m.mine ? "items-end" : "items-start")}>
+                  <div key={m.id} className={cn("group flex flex-col", m.mine ? "items-end" : "items-start")}>
+                    <div className={cn("flex max-w-full items-center gap-1.5", m.mine ? "flex-row-reverse" : "flex-row")}>
                     <div
                       className={cn(
-                        "max-w-[80%] rounded-2xl px-3.5 py-2 text-[14.5px] leading-relaxed shadow-sm sm:max-w-[70%]",
-                        m.mine ? "rounded-br-md bg-rz-maroon text-white" : "rounded-bl-md bg-white text-rz-text"
+                        "max-w-[80vw] rounded-2xl px-3.5 py-2 text-[14.5px] leading-relaxed shadow-sm sm:max-w-[28rem]",
+                        m.deleted
+                          ? "border border-dashed border-rz-border bg-transparent text-rz-muted shadow-none"
+                          : m.mine
+                            ? "rounded-br-md bg-rz-maroon text-white"
+                            : "rounded-bl-md bg-white text-rz-text"
                       )}
                     >
-                      <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                      {m.deleted ? (
+                        <p className="flex items-center gap-1.5 italic">
+                          <Ban className="h-3.5 w-3.5" aria-hidden />
+                          {m.mine ? "You deleted this message" : "This message was deleted"}
+                        </p>
+                      ) : (
+                        <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                      )}
                       <p className={cn("mt-0.5 flex items-center justify-end gap-1 text-[10.5px]", m.mine ? "text-white/75" : "text-rz-muted")}>
                         <time dateTime={m.sentAt}>{timeFmt.format(new Date(m.sentAt))}</time>
                         {m.mine &&
+                          !m.deleted &&
                           (m.readAt ? (
                             <CheckCheck className="h-3.5 w-3.5 text-rz-gold-soft" aria-label="Read" />
                           ) : (
@@ -463,11 +557,43 @@ function Thread({
                           ))}
                       </p>
                     </div>
+                    {canUnsend && confirmUnsend !== m.id && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmUnsend(m.id)}
+                        aria-label="Delete this message for everyone"
+                        className="rz-focus flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-rz-muted opacity-0 transition-opacity hover:bg-rz-cream hover:text-rz-danger focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-60"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    </div>
+                    {confirmUnsend === m.id && (
+                      <div className="mt-1 flex items-center gap-2 text-xs">
+                        <span className="text-rz-muted">Delete for everyone?</span>
+                        <button type="button" onClick={() => void unsend(m.id)} className="rz-focus font-semibold text-rz-danger hover:underline">
+                          Delete
+                        </button>
+                        <button type="button" onClick={() => { setConfirmUnsend(null); setUnsendError(null); }} className="rz-focus font-semibold text-rz-muted hover:underline">
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                    {confirmUnsend === m.id && unsendError && <ActionError error={unsendError} className="mt-1 text-xs text-rz-danger" />}
                     {flags && hasAnyFlag(flags) && <SafetyNote flags={flags} />}
                   </div>
                 );
               })}
             </div>
+            {otherTyping && (
+              <div className="mt-2 flex justify-start" aria-hidden>
+                <span className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-white px-3.5 py-3 shadow-sm">
+                  {[0, 1, 2].map((i) => (
+                    <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-rz-muted" style={{ animationDelay: `${i * 150}ms` }} />
+                  ))}
+                </span>
+              </div>
+            )}
             {loadError && (
               <p role="alert" className="mt-3 text-center text-xs text-rz-danger">
                 Couldn&apos;t refresh: {loadError.friendlyMessage}
@@ -517,6 +643,32 @@ function Thread({
             </div>
           )}
           <div className="flex items-end gap-2">
+            <div ref={emojiRef} className="relative">
+              <button
+                type="button"
+                aria-label="Add emoji"
+                aria-expanded={emojiOpen}
+                onClick={() => setEmojiOpen((v) => !v)}
+                className="rz-focus flex h-11 w-11 items-center justify-center rounded-full text-rz-muted hover:bg-rz-cream hover:text-rz-navy"
+              >
+                <Smile className="h-5 w-5" />
+              </button>
+              {emojiOpen && (
+                <div role="dialog" aria-label="Emoji" className="absolute bottom-full left-0 z-20 mb-2 grid w-[17rem] grid-cols-8 gap-0.5 rounded-xl border border-rz-border bg-white p-2 shadow-card-sm">
+                  {EMOJIS.map((e) => (
+                    <button
+                      key={e}
+                      type="button"
+                      onClick={() => insertEmoji(e)}
+                      className="rz-focus flex h-8 w-8 items-center justify-center rounded-md text-xl hover:bg-rz-cream"
+                      aria-label={`Insert ${e}`}
+                    >
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <label htmlFor="chat-composer" className="sr-only">
               Message {firstName}
             </label>
@@ -530,7 +682,9 @@ function Thread({
               onChange={(e) => {
                 setDraft(e.target.value);
                 if (confirmRisky) setConfirmRisky(null);
+                pingTyping(e.target.value.trim().length > 0);
               }}
+              onBlur={() => pingTyping(false)}
               onKeyDown={(e) => {
                 // Enter sends; Shift+Enter adds a new line. (IME composition is left alone.)
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
